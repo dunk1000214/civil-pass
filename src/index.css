@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --surface: #f1f5f9;
+  --border: #e2e8f0;
+  --border-subtle: #edf2f7;
+  --fg: #0f172a;
+  --muted: #64748b;
+  --primary: #1e3a5f;
+  --primary-hover: #162d4a;
+  --primary-fg: #ffffff;
+  --success: #059669;
+  --warning: #d97706;
+  --error: #dc2626;
+  --callout-bg: #ffffff;
+}
+
+html.dark {
+  --bg: #0b1120;
+  --card: #111827;
+  --surface: #1e293b;
+  --border: #273449;
+  --border-subtle: #1f2937;
+  --fg: #f1f5f9;
+  --muted: #94a3b8;
+  --primary: #38bdf8;
+  --primary-hover: #0ea5e9;
+  --primary-fg: #0b1120;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --callout-bg: #0f172a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (min-width: 640px) {
+  .heatmap-grid {
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+  }
+}
+
+/* KaTeX dark mode & overflow polish */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 8px 10px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.katex {
+  font-size: 1.04em;
+}
+
+.obs-callout {
+  border-left: 3px solid var(--warning);
+  background: var(--callout-bg);
+  border-radius: 0 8px 8px 0;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.obs-callout.danger {
+  border-left-color: var(--error);
+}
+.obs-callout.info {
+  border-left-color: var(--primary);
+}
+
+.card-reveal {
+  animation: fadeSlide 0.18s ease-out;
+}
+@keyframes fadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--primary);
+}

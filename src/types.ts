@@ -1,0 +1,100 @@
+export type SubjectId =
+  | 'struct_analysis'
+  | 'struct_design'
+  | 'geotech'
+  | 'surveying'
+  | 'construction'
+  | 'management';
+
+export type CardType = 'formula' | 'sop' | 'trap' | 'quick_win' | 'mistake';
+
+export type PracticeMode = 'skeleton' | 'fullcalc';
+
+export type ExampleStatus = 'untested' | 'stuck' | 'hinted' | 'mastered';
+
+export type MasteryLevel = 0 | 1 | 2; // 0=生疏, 1=略懂, 2=熟練
+
+export interface SubjectDef {
+  id: SubjectId;
+  name: string;
+  short: string;
+  desc: string;
+  accentHex: string;
+  chapters: string[];
+}
+
+export interface StudyCard {
+  id: string;
+  subjectId: SubjectId;
+  type: CardType;
+  front: string;
+  back: string;
+  sourceRef?: string;
+  goodnotesRef?: string;
+  obsidianRef?: string;
+  errorTags?: string[];
+  imageData?: string;
+  dueDate: string; // YYYY-MM-DD
+  interval: number;
+  ease: number;
+  reps: number;
+}
+
+export interface BlindExample {
+  id: string;
+  subjectId: SubjectId;
+  chapter: string;
+  typeTitle: string;
+  typeIndex: number;
+  totalTypes: number;
+  exampleLabel: string;
+  pageRef: string;
+  summaryAndAnswer: string;
+  hint1Direction: string;
+  hint2Formulas: string;
+  hint3Sop: string;
+  hint4Trap: string;
+  status: ExampleStatus;
+  lastMode: PracticeMode | null;
+  lastPracticed: string | null;
+}
+
+export interface ConceptStopLossItem {
+  id: string;
+  subjectId: SubjectId;
+  source: string;
+  note: string;
+  createdAt: string;
+  resolved: boolean;
+}
+
+export interface UserSettings {
+  examDate: string;
+  dailyGoal: number;
+  obsidianVault: string;
+  obsidianFolder: string;
+  theme: 'light' | 'dark';
+}
+
+export interface WorkbenchState {
+  version: number;
+  updatedAt: string; // ISO timestamp for cloud sync conflict comparison
+  settings: UserSettings;
+  exemptSubjects: Partial<Record<SubjectId, boolean>>;
+  scores: Record<SubjectId, number>;
+  chapterMastery: Record<string, MasteryLevel>;
+  cards: StudyCard[];
+  examples: BlindExample[];
+  conceptParkingLot: ConceptStopLossItem[];
+  weeklyPracticeRatio: {
+    skeletonCount: number;
+    fullCalcCount: number;
+  };
+  activityLog: Record<string, number>;
+  todayTasksDone: {
+    date: string;
+    quickWinCount: number;
+    calcCardCount: number;
+    blindExCount: number;
+  };
+}

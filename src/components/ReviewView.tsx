@@ -1,0 +1,640 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Download,
+  HelpCircle,
+  ImagePlus,
+  Plus,
+  Search,
+  Trash2,
+  X
+} from 'lucide-react';
+import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/subjects';
+import { todayISO } from '../lib/date';
+import { downloadMarkdownFile, exportCardsToObsidianMd } from '../lib/obsidian';
+import { previewNextInterval } from '../lib/srs';
+import { CardType, StudyCard, SubjectId, WorkbenchState } from '../types';
+import { RichContent } from './RichContent';
+
+interface ReviewViewProps {
+  state: WorkbenchState;
+  presetFilterType: CardType | 'all';
+  presetBanner: string | null;
+  onClearBanner: () => void;
+  onRateCard: (cardId: string, quality: 1 | 2 | 3 | 4) => void;
+  onAddManualCard: (card: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>) => void;
+  onDeleteCard: (cardId: string) => void;
+  onOpenStopLoss: (subjectId: SubjectId, source: string, afterCb?: () => void) => void;
+  onNotify: (msg: string) => void;
+}
+
+export const ReviewView: React.FC<ReviewViewProps> = ({
+  state,
+  presetFilterType,
+  presetBanner,
+  onClearBanner,
+  onRateCard,
+  onAddManualCard,
+  onDeleteCard,
+  onOpenStopLoss,
+  onNotify
+}) => {
+  const [subView, setSubView] = useState<'study' | 'browse'>('study');
+  const [subjectFilter, setSubjectFilter] = useState<SubjectId | 'all'>('all');
+  const [typeFilter, setTypeFilter] = useState<CardType | 'all'>(presetFilterType);
+  const [onlyDue, setOnlyDue] = useState<boolean>(true);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentCardId, setCurrentCardId] = useState<string | null>(null);
+  const [flipped, setFlipped] = useState<boolean>(false);
+
+  // Manual Card Modal (for GoodNotes screenshot / custom mistake card)
+  const [showAddModal, setShowAddModal] = useState<boolean>(false);
+  const [draftSubject, setDraftSubject] = useState<SubjectId>('struct_design');
+  const [draftType, setDraftType] = useState<CardType>('mistake');
+  const [draftFront, setDraftFront] = useState<string>('');
+  const [draftBack, setDraftBack] = useState<string>('');
+  const [draftGoodnotes, setDraftGoodnotes] = useState<string>('');
+  const [draftImage, setDraftImage] = useState<string>('');
+  const [draftErrorTags, setDraftErrorTags] = useState<string[]>([]);
+
+  useEffect(() => {
+    setTypeFilter(presetFilterType);
+    setSubView('study');
+    setOnlyDue(true);
+    setCurrentCardId(null);
+    setFlipped(false);
+  }, [presetFilterType, presetBanner]);
+
+  const activeSubjects = SUBJECTS.filter((s) => !state.exemptSubjects[s.id]);
+  const today = todayISO();
+
+  const activeCards = state.cards.filter((c) => !state.exemptSubjects[c.subjectId]);
+  const studyDeck = activeCards.filter((c) => {
+    const matchDue = !onlyDue || !c.dueDate || c.dueDate <= today;
+    const matchSub = subjectFilter === 'all' || c.subjectId === subjectFilter;
+    const matchType = typeFilter === 'all' || c.type === typeFilter;
+    return matchDue && matchSub && matchType;
+  });
+
+  const browseList = activeCards.filter((c) => {
+    const matchSub = subjectFilter === 'all' || c.subjectId === subjectFilter;
+    const matchType = typeFilter === 'all' || c.type === typeFilter;
+    const q = searchQuery.trim().toLowerCase();
+    const matchQuery =
+      !q ||
+      c.front.toLowerCase().includes(q) ||
+      c.back.toLowerCase().includes(q) ||
+      (c.sourceRef || '').toLowerCase().includes(q);
+    return matchSub && matchType && matchQuery;
+  });
+
+  const currentCard = studyDeck.find((c) => c.id === currentCardId) || studyDeck[0] || null;
+
+  // Spacebar shortcut to flip
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || subView !== 'study' || flipped || showAddModal || !currentCard) {
+        return;
+      }
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (!['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag)) {
+        e.preventDefault();
+        setFlipped(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [subView, flipped, showAddModal, currentCard]);
+
+  const handleImageUpload = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setDraftImage(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = String(ev.target?.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveManual = () => {
+    if (!draftFront.trim() || !draftBack.trim()) {
+      onNotify('請至少填寫正面題目與背面解答重點');
+      return;
+    }
+    onAddManualCard({
+      subjectId: draftSubject,
+      type: draftType,
+      front: draftFront.trim(),
+      back: draftBack.trim(),
+      goodnotesRef: draftGoodnotes.trim() || undefined,
+      imageData: draftImage || undefined,
+      errorTags: draftErrorTags.length ? draftErrorTags : undefined,
+      sourceRef: draftGoodnotes.trim() ? `GoodNotes：${draftGoodnotes.trim()}` : '手動建卡'
+    });
+    setDraftFront('');
+    setDraftBack('');
+    setDraftGoodnotes('');
+    setDraftImage('');
+    setDraftErrorTags([]);
+    setShowAddModal(false);
+    setSubView('study');
+    setSubjectFilter('all');
+    setTypeFilter('all');
+    setOnlyDue(true);
+    setCurrentCardId(null);
+    setFlipped(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Filter & Subview Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            onClick={() => setSubView('study')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+              subView === 'study'
+                ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'
+            }`}
+          >
+            翻卡複習 ({studyDeck.length})
+          </button>
+          <button
+            onClick={() => setSubView('browse')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+              subView === 'browse'
+                ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'
+            }`}
+          >
+            瀏覽牌組 ({activeCards.length})
+          </button>
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> 拍照記錯題 / 手動建卡
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={subjectFilter}
+            onChange={(e) => {
+              setSubjectFilter(e.target.value as SubjectId | 'all');
+              setCurrentCardId(null);
+              setFlipped(false);
+            }}
+            className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+          >
+            <option value="all">全部應考科目</option>
+            {activeSubjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => {
+              setTypeFilter(e.target.value as CardType | 'all');
+              setCurrentCardId(null);
+              setFlipped(false);
+            }}
+            className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+          >
+            <option value="all">全部卡型</option>
+            {(Object.keys(CARD_TYPE_META) as CardType[]).map((k) => (
+              <option key={k} value={k}>
+                {CARD_TYPE_META[k].label}
+              </option>
+            ))}
+          </select>
+
+          {subView === 'study' && (
+            <label className="flex items-center gap-1.5 text-xs text-[var(--muted)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyDue}
+                onChange={(e) => {
+                  setOnlyDue(e.target.checked);
+                  setCurrentCardId(null);
+                  setFlipped(false);
+                }}
+                className="accent-[var(--primary)]"
+              />
+              只看今日到期
+            </label>
+          )}
+        </div>
+      </div>
+
+      {/* Mode Banner */}
+      {presetBanner && subView === 'study' && (
+        <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs">
+          <span>
+            任務模式：<strong className="text-[var(--primary)]">{presetBanner}</strong>
+          </span>
+          <button
+            onClick={() => {
+              onClearBanner();
+              setTypeFilter('all');
+              setSubjectFilter('all');
+            }}
+            className="text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+          >
+            顯示全部
+          </button>
+        </div>
+      )}
+
+      {/* Subview: STUDY */}
+      {subView === 'study' ? (
+        !currentCard ? (
+          <div className="p-8 rounded-2xl bg-[var(--card)] border border-[var(--border)] text-center space-y-3">
+            <div className="text-base font-semibold text-[var(--success)]">這批篩選的到期卡片已經刷完！</div>
+            <p className="text-xs text-[var(--muted)]">
+              你可以取消勾選「只看今日到期」提前預習，或切換其他科目與卡型。
+            </p>
+            <button
+              onClick={() => {
+                setOnlyDue(false);
+                setTypeFilter('all');
+                setCurrentCardId(null);
+                setFlipped(false);
+              }}
+              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+            >
+              顯示全部卡片提前預習
+            </button>
+          </div>
+        ) : (
+          <div className="max-w-3xl mx-auto rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+            <div className="px-4 sm:px-6 py-3 bg-[var(--surface)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: getSubjectById(currentCard.subjectId).accentHex }}
+                />
+                <span className="text-xs font-semibold">
+                  {getSubjectById(currentCard.subjectId).name}
+                </span>
+                <span className="text-xs px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">
+                  {CARD_TYPE_META[currentCard.type]?.label || currentCard.type}
+                </span>
+                {currentCard.sourceRef && (
+                  <span className="text-xs text-[var(--muted)]">{currentCard.sourceRef}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() =>
+                    onOpenStopLoss(
+                      currentCard.subjectId,
+                      currentCard.sourceRef || getSubjectById(currentCard.subjectId).name,
+                      () => {
+                        setFlipped(false);
+                        setCurrentCardId(null);
+                      }
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-xs text-[var(--warning)] hover:underline cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" /> 標記觀念待補
+                </button>
+                <span className="text-xs text-[var(--muted)] tabular-nums">剩餘 {studyDeck.length} 張</span>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-7 space-y-4">
+              <RichContent content={currentCard.front} className="text-sm sm:text-base" />
+
+              {currentCard.imageData && (
+                <img
+                  src={currentCard.imageData}
+                  alt="GoodNotes 題目或算式截圖"
+                  className="max-h-64 rounded-xl border border-[var(--border)] object-contain"
+                />
+              )}
+
+              {currentCard.errorTags && currentCard.errorTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {currentCard.errorTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--warning)]"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {!flipped ? (
+              <div className="px-5 sm:px-7 pb-6">
+                <button
+                  onClick={() => setFlipped(true)}
+                  className="w-full py-3.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)] text-sm font-medium transition cursor-pointer"
+                >
+                  翻開標準答案 / 解題 SOP（空白鍵）
+                </button>
+              </div>
+            ) : (
+              <div className="card-reveal px-5 sm:px-7 py-5 bg-[var(--surface)] border-t border-[var(--border)] space-y-5">
+                <RichContent content={currentCard.back} className="text-xs sm:text-sm" />
+
+                <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+                  <div className="text-xs text-[var(--muted)]">
+                    評估回想程度（自動排程下次複習日）：
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        { q: 1 as const, label: '忘記', color: 'var(--error)' },
+                        { q: 2 as const, label: '模糊', color: 'var(--warning)' },
+                        { q: 3 as const, label: '記得', color: 'var(--primary)' },
+                        { q: 4 as const, label: '秒殺', color: 'var(--success)' }
+                      ]
+                    ).map((opt) => (
+                      <button
+                        key={opt.q}
+                        onClick={() => {
+                          onRateCard(currentCard.id, opt.q);
+                          setFlipped(false);
+                          setCurrentCardId(null);
+                        }}
+                        className="p-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition text-center cursor-pointer"
+                      >
+                        <div className="text-xs font-semibold" style={{ color: opt.color }}>
+                          {opt.label}
+                        </div>
+                        <div className="text-xs text-[var(--muted)] mt-0.5">
+                          {previewNextInterval(currentCard, opt.q).label}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      ) : (
+        /* Subview: BROWSE & EXPORT */
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜尋關鍵字（例：連續壁、誤差傳播、傾角變位）..."
+                className="w-full pl-8 pr-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+              />
+            </div>
+            <button
+              onClick={() => {
+                downloadMarkdownFile(
+                  `技師破關卡片備份_${today}.md`,
+                  exportCardsToObsidianMd(browseList)
+                );
+                onNotify('已匯出目前卡片清單為 Obsidian .md 檔！');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> 匯出 Obsidian 備份 (.md)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {browseList.map((c) => {
+              const sub = getSubjectById(c.subjectId);
+              return (
+                <div
+                  key={c.id}
+                  className="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: sub.accentHex }}
+                        />
+                        <span className="text-xs font-semibold">{sub.name}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)]">
+                          {CARD_TYPE_META[c.type]?.label}
+                        </span>
+                      </div>
+                      <span className="text-xs text-[var(--muted)]">
+                        {!c.dueDate || c.dueDate <= today ? '今日到期' : c.dueDate}
+                      </span>
+                    </div>
+                    <RichContent
+                      content={c.front.slice(0, 130) + (c.front.length > 130 ? '…' : '')}
+                      className="text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+                    <button
+                      onClick={() => {
+                        setSubView('study');
+                        setOnlyDue(false);
+                        setCurrentCardId(c.id);
+                        setFlipped(false);
+                      }}
+                      className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
+                    >
+                      單獨練習這張
+                    </button>
+                    <button
+                      onClick={() => onDeleteCard(c.id)}
+                      className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> 刪除
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Manual Card / GoodNotes Screenshot Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 my-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">拍照記錯題 / 手動新增單張卡</h3>
+              <button
+                onClick={() => setShowAddModal(false)}
+                className="p-1 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs text-[var(--muted)] mb-1">科目</label>
+                <select
+                  value={draftSubject}
+                  onChange={(e) => setDraftSubject(e.target.value as SubjectId)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                >
+                  {activeSubjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--muted)] mb-1">類型</label>
+                <select
+                  value={draftType}
+                  onChange={(e) => setDraftType(e.target.value as CardType)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                >
+                  {(Object.keys(CARD_TYPE_META) as CardType[]).map((k) => (
+                    <option key={k} value={k}>
+                      {CARD_TYPE_META[k].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-[var(--muted)] mb-1">正面：題目或關鍵情境</label>
+              <textarea
+                rows={2}
+                value={draftFront}
+                onChange={(e) => setDraftFront(e.target.value)}
+                placeholder="例：112年結分第2題 — 遇到支承沉陷的連續梁第一步要算什麼？"
+                className="w-full p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-[var(--muted)] mb-1">
+                背面：解題 SOP ／ 關鍵公式（支援 $LaTeX$）
+              </label>
+              <textarea
+                rows={3}
+                value={draftBack}
+                onChange={(e) => setDraftBack(e.target.value)}
+                placeholder="寫下公式、步驟或易錯提醒..."
+                className="w-full p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs text-[var(--muted)] mb-1">
+                  GoodNotes 筆記本與頁碼（選填）
+                </label>
+                <input
+                  type="text"
+                  value={draftGoodnotes}
+                  onChange={(e) => setDraftGoodnotes(e.target.value)}
+                  placeholder="例：RC錯題本 p.18"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--muted)] mb-1">
+                  附加 GoodNotes 截圖／照片（自動壓縮）
+                </label>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs cursor-pointer hover:border-[var(--primary)]">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  {draftImage ? '已選取圖片（點此更換）' : '選擇截圖 / 拍照'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleImageUpload(f);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {draftImage && (
+              <div className="flex items-start gap-2">
+                <img
+                  src={draftImage}
+                  alt="預覽"
+                  className="max-h-24 rounded-lg border border-[var(--border)]"
+                />
+                <button
+                  onClick={() => setDraftImage('')}
+                  className="text-xs text-[var(--error)] hover:underline cursor-pointer"
+                >
+                  移除圖片
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="text-xs text-[var(--muted)]">錯因標籤（可複選）</div>
+              <div className="flex flex-wrap gap-1.5">
+                {ERROR_TAGS.map((tag) => {
+                  const active = draftErrorTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setDraftErrorTags((prev) =>
+                          prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-full text-xs border cursor-pointer ${
+                        active
+                          ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                          : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setShowAddModal(false)}
+                className="px-3.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleSaveManual}
+                className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+              >
+                儲存並排入複習
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

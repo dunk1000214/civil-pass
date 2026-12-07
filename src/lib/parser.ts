@@ -1,0 +1,245 @@
+import { BlindExample, StudyCard, SubjectId } from '../types';
+import { todayISO } from './date';
+
+export interface ParsedNotebookResult {
+  cleanMd: string;
+  chapterTitle: string;
+  subjectId: SubjectId;
+  formulaCards: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>[];
+  sopCards: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>[];
+  trapCards: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>[];
+  examples: BlindExample[];
+}
+
+/**
+ * Cleans raw NotebookLM / Gemini text into Obsidian-native Markdown:
+ * - Converts \\(...\\) and \(...\) to $...$
+ * - Converts \\[...\\] and \[...\] to $$...$$
+ * - Strips conversational intro/outro fluff
+ */
+export function convertRawToObsidianMd(rawText: string): string {
+  let text = String(rawText || '').replace(/\r\n/g, '\n').trim();
+  if (!text) return '';
+
+  const firstH1 = text.search(/^#\s+/m);
+  if (firstH1 > 0) {
+    const before = text.slice(0, firstH1);
+    if (before.includes('這份') || before.includes('為您') || before.includes('***')) {
+      text = text.slice(firstH1);
+    }
+  }
+
+  text = text.replace(/\n\*{3,}\s*\n+💡[\s\S]*$/m, '').trim();
+
+  // Display math: \\[...\\] or \[...\] -> $$...$$
+  text = text.replace(/\\\\?\[([\s\S]*?)\\\\?\]/g, (_, inner: string) => {
+    return `\n$$\n${inner.trim()}\n$$\n`;
+  });
+
+  // Inline math: \\(...\\) or \(...\) -> $...$
+  text = text.replace(/\\\\?\(([\s\S]*?)\\\\?\)/g, (_, inner: string) => {
+    return `$${inner.trim()}$`;
+  });
+
+  return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function detectSubjectFromText(text: string): SubjectId {
+  const sample = (text || '').slice(0, 600);
+  if (/材料力學|結構學|彎矩分配|傾角變位|撓度|影響線|虛功|矩陣位移/.test(sample)) {
+    return 'struct_analysis';
+  }
+  if (/鋼筋混凝土|RC|401-|鋼結構|鋼構|挫屈|剪力筋|箍筋|耐震/.test(sample)) {
+    return 'struct_design';
+  }
+  if (/土壤力學|基礎工程|大地|壓密|土壓力|邊坡|承載力|三軸|流網/.test(sample)) {
+    return 'geotech';
+  }
+  if (/測量|誤差傳播|導線|水準|單曲線|GNSS|平差/.test(sample)) {
+    return 'surveying';
+  }
+  if (/施工法|連續壁|懸臂工法|隧道|NATM|潛盾|基樁|大體積混凝土/.test(sample)) {
+    return 'construction';
+  }
+  if (/營建管理|PERT|CPM|採購法|品管/.test(sample)) {
+    return 'management';
+  }
+  return 'struct_analysis';
+}
+
+export function parseNotebookLMDocument(
+  rawText: string,
+  overrideSubjectId?: SubjectId | null
+): ParsedNotebookResult {
+  const cleanMd = convertRawToObsidianMd(rawText);
+  if (!cleanMd) {
+    return {
+      cleanMd: '',
+      chapterTitle: '',
+      subjectId: 'struct_analysis',
+      formulaCards: [],
+      sopCards: [],
+      trapCards: [],
+      examples: []
+    };
+  }
+
+  const subjectId = overrideSubjectId || detectSubjectFromText(cleanMd);
+  const h1Match = cleanMd.match(/^#\s+(.+)$/m);
+  const chapterTitle = h1Match ? h1Match[1].trim() : '未命名章節整理';
+  const shortChapter = chapterTitle.split('：')[0];
+
+  const formulaCards: ParsedNotebookResult['formulaCards'] = [];
+  const sopCards: ParsedNotebookResult['sopCards'] = [];
+  const trapCards: ParsedNotebookResult['trapCards'] = [];
+  const examples: BlindExample[] = [];
+
+  const h2Blocks = cleanMd.split(/(?=^##\s+)/m).filter((b) => /^##\s+/.test(b.trim()));
+
+  h2Blocks.forEach((block, bIdx) => {
+    const lines = block.trim().split('\n');
+    const typeTitle = lines[0].replace(/^##\s+/, '').trim();
+    const shortType = typeTitle.split('：')[0];
+    const body = lines.slice(1).join('\n');
+
+    const getSub = (regex: RegExp): string => {
+      const parts = body.split(/(?=^###\s+)/m);
+      const found = parts.find((p) => regex.test(p.split('\n')[0] || ''));
+      if (!found) return '';
+      return found.split('\n').slice(1).join('\n').trim();
+    };
+
+    const feature = getSub(/特徵|條件|適用/);
+    const formulas = getSub(/必背公式|參數|單位/);
+    const idea = getSub(/思路|原理/);
+    const sop = getSub(/步驟|SOP|流程/i);
+    const trap = getSub(/混淆|易錯|地雷|注意|重點/);
+    const exSection = getSub(/例題|參考|考古/);
+
+    if (formulas) {
+      formulaCards.push({
+        subjectId,
+        type: 'formula',
+        front: `📐 必背公式與單位檢核\n**${typeTitle}**\n\n請默背本題型的核心公式，並說明各參數意義與**單位換算注意點**：`,
+        back: formulas,
+        sourceRef: `${shortChapter}｜${shortType}`
+      });
+    }
+
+    if (idea || sop) {
+      const front = `【${shortChapter}】\n**${typeTitle}**\n\n${
+        feature
+          ? `看到以下題型特徵，請立刻反射解題步驟 (SOP)：\n${feature}`
+          : '請默背此題型的標準解題步驟 (SOP)：'
+      }`;
+      const backParts: string[] = [];
+      if (idea) backParts.push(`**【解題思路】**\n${idea}`);
+      if (sop) backParts.push(`**【解題步驟 SOP】**\n${sop}`);
+      if (formulas) backParts.push(`**【必背公式與參數單位】**\n${formulas}`);
+      sopCards.push({
+        subjectId,
+        type: 'sop',
+        front,
+        back: backParts.join('\n\n'),
+        sourceRef: `${shortChapter}｜${shortType}`
+      });
+    }
+
+    if (trap) {
+      const calloutHeader = trap.match(/^>\s*\[!\w+\]\s*(.+)$/m);
+      const trapTitle = calloutHeader ? calloutHeader[1].trim() : `${typeTitle} 易錯地雷`;
+      trapCards.push({
+        subjectId,
+        type: 'trap',
+        front: `⚠️ 考場避雷（${shortType}）\n\n關於「**${trapTitle}**」，最常失分的陷阱是什麼？`,
+        back: trap,
+        sourceRef: `${shortChapter}｜${shortType}`
+      });
+    }
+
+    if (exSection) {
+      const exLines = exSection.split('\n').filter((l) => /【.+?】/.test(l));
+      exLines.forEach((line, eIdx) => {
+        const titleMatch = line.match(/【([^】]+)】/);
+        const pageMatch = line.match(/\((p\.[^)]+)\)/i);
+        const cleanedSummary = line
+          .replace(/^[-*•]\s*/, '')
+          .replace(/\*\*【[^】]+】\*\*\s*/, '')
+          .replace(/【[^】]+】\s*/, '')
+          .replace(/\(p\.[^)]+\)[：:]?\s*/i, '')
+          .trim();
+
+        examples.push({
+          id: `ex_${Date.now()}_${bIdx}_${eIdx}_${Math.random().toString(36).slice(2, 6)}`,
+          subjectId,
+          chapter: chapterTitle,
+          typeTitle,
+          typeIndex: bIdx + 1,
+          totalTypes: h2Blocks.length,
+          exampleLabel: titleMatch ? `【${titleMatch[1]}】` : `例題 ${eIdx + 1}`,
+          pageRef: pageMatch ? pageMatch[1] : '講義對應頁',
+          summaryAndAnswer: cleanedSummary,
+          hint1Direction: `**所屬題型**：${typeTitle}\n\n${idea || feature || '先確認結構靜定／靜不定與自由度。'}`,
+          hint2Formulas: formulas || '請從題型核心方程式列出所有參數與單位。',
+          hint3Sop: sop || '依題型標準平衡與相容步驟列式。',
+          hint4Trap: trap || '檢查正負號、規範係數與單位一致性。',
+          status: 'untested',
+          lastMode: null,
+          lastPracticed: null
+        });
+      });
+    }
+  });
+
+  // Fallback for simple Q:/A: or plain ## blocks if user pastes custom notes
+  if (formulaCards.length === 0 && sopCards.length === 0 && examples.length === 0) {
+    if (/^Q[:：]/m.test(cleanMd)) {
+      const blocks = cleanMd.split(/(?=^Q[:：])/m).map((b) => b.trim()).filter(Boolean);
+      blocks.forEach((b) => {
+        const m = b.match(/^Q[:：]\s*([\s\S]*?)\nA[:：]\s*([\s\S]*)$/);
+        if (m) {
+          sopCards.push({
+            subjectId,
+            type: 'sop',
+            front: m[1].trim(),
+            back: m[2].trim(),
+            sourceRef: shortChapter
+          });
+        }
+      });
+    } else if (h2Blocks.length > 0) {
+      h2Blocks.forEach((block) => {
+        const lines = block.trim().split('\n');
+        const heading = lines[0].replace(/^##\s+/, '').trim();
+        const body = lines.slice(1).join('\n').trim();
+        if (heading && body) {
+          sopCards.push({
+            subjectId,
+            type: 'sop',
+            front: heading,
+            back: body,
+            sourceRef: shortChapter
+          });
+        }
+      });
+    }
+  }
+
+  return { cleanMd, chapterTitle, subjectId, formulaCards, sopCards, trapCards, examples };
+}
+
+export function materializeCards(
+  parsed: ParsedNotebookResult,
+  prefix = 'imp'
+): StudyCard[] {
+  const today = todayISO();
+  const stamp = Date.now();
+  return [...parsed.formulaCards, ...parsed.sopCards, ...parsed.trapCards].map((c, idx) => ({
+    id: `${prefix}_${stamp}_${idx}`,
+    ...c,
+    dueDate: today,
+    interval: 0,
+    ease: 2.5,
+    reps: 0
+  }));
+}
