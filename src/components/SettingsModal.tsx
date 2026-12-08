@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Moon, Sun, Upload, X } from 'lucide-react';
+import { Download, Moon, Sun, Type, Upload, X } from 'lucide-react';
 import { todayISO } from '../lib/date';
-import { UserSettings, WorkbenchState } from '../types';
+import { FontScale, UserSettings, WorkbenchState } from '../types';
 
 interface SettingsModalProps {
   open: boolean;
@@ -25,6 +25,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [obsidianVault, setObsidianVault] = useState(state.settings.obsidianVault);
   const [obsidianFolder, setObsidianFolder] = useState(state.settings.obsidianFolder);
   const [theme, setTheme] = useState<'light' | 'dark'>(state.settings.theme);
+  const [fontScale, setFontScale] = useState<FontScale>(state.settings.fontScale || 'normal');
 
   if (!open) return null;
 
@@ -39,16 +40,74 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
-      <div className="w-full max-w-md rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 my-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 overflow-y-auto">
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">個人設定（考期・外觀・Obsidian・備份）</h3>
-          <button onClick={onClose} className="p-1 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer">
-            <X className="w-4 h-4" />
+          <h3 className="text-base font-bold">個人設定</h3>
+          <button onClick={onClose} className="p-2 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer">
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-3.5">
+          {/* Font Scale Switch */}
+          <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2">
+            <div className="flex items-center gap-1.5 text-sm font-medium">
+              <Type className="w-4 h-4 text-[var(--primary)]" /> 手機閱讀字體大小
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'normal' as const, label: '標準' },
+                  { id: 'large' as const, label: '偏大（推薦）' },
+                  { id: 'xlarge' as const, label: '特大護眼' }
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFontScale(opt.id)}
+                  className={`py-2 rounded-lg text-sm font-medium cursor-pointer ${
+                    fontScale === opt.id
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                      : 'bg-[var(--card)] text-[var(--muted)] border border-[var(--border)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Theme Switch */}
+          <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+            <span className="text-sm font-medium">深夜護眼主題</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm cursor-pointer ${
+                  theme === 'light'
+                    ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                    : 'text-[var(--muted)]'
+                }`}
+              >
+                <Sun className="w-4 h-4" /> 淺色
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm cursor-pointer ${
+                  theme === 'dark'
+                    ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                    : 'text-[var(--muted)]'
+                }`}
+              >
+                <Moon className="w-4 h-4" /> 深色
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[var(--muted)] mb-1">目標土木技師考期</label>
@@ -56,7 +115,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="date"
                 value={examDate}
                 onChange={(e) => setExamDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
             <div>
@@ -67,94 +126,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 max={50}
                 value={dailyGoal}
                 onChange={(e) => setDailyGoal(Math.max(1, Math.min(50, Number(e.target.value) || 3)))}
-                className="w-full px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
           </div>
 
-          {/* Theme Switch */}
-          <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-            <span className="text-xs font-medium">深夜護眼主題模式</span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setTheme('light')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs cursor-pointer ${
-                  theme === 'light'
-                    ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                    : 'text-[var(--muted)]'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5" /> 淺色
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme('dark')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs cursor-pointer ${
-                  theme === 'dark'
-                    ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                    : 'text-[var(--muted)]'
-                }`}
-              >
-                <Moon className="w-3.5 h-3.5" /> 深色
-              </button>
-            </div>
-          </div>
-
-          {/* Obsidian Config */}
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
-            <div className="text-xs font-semibold">Obsidian 一鍵寫入（obsidian://new）</div>
+            <div className="text-sm font-semibold">Obsidian 一鍵寫入設定</div>
             <div>
               <label className="block text-xs text-[var(--muted)] mb-1">
-                Obsidian Vault 名稱（留白則開啟預設 Vault）
+                Vault 名稱（留白則自動用預設 Vault）
               </label>
               <input
                 type="text"
                 value={obsidianVault}
                 onChange={(e) => setObsidianVault(e.target.value)}
                 placeholder="例：土木技師筆記（可留白）"
-                className="w-full px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
             <div>
-              <label className="block text-xs text-[var(--muted)] mb-1">預設存入資料夾路徑（選填）</label>
+              <label className="block text-xs text-[var(--muted)] mb-1">預設資料夾（選填）</label>
               <input
                 type="text"
                 value={obsidianFolder}
                 onChange={(e) => setObsidianFolder(e.target.value)}
                 placeholder="例：土木技師/解題SOP"
-                className="w-full px-3 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
           </div>
 
-          {/* Local JSON Backup & Restore */}
-          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
-            <div className="text-xs font-semibold">完整資料備份 / 還原（JSON）</div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleExportJson}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-medium cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" /> 下載完整備份
-              </button>
-              <label className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-medium cursor-pointer">
-                <Upload className="w-3.5 h-3.5" /> 匯入還原
-                <input
-                  type="file"
-                  accept="application/json"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const reader = new FileReader();
-                    reader.onload = (ev) => onImportJson(String(ev.target?.result || ''));
-                    reader.readAsText(f);
-                  }}
-                />
-              </label>
-            </div>
+          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> 備份 JSON
+            </button>
+            <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer">
+              <Upload className="w-4 h-4" /> 還原 JSON
+              <input
+                type="file"
+                accept="application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const reader = new FileReader();
+                  reader.onload = (ev) => onImportJson(String(ev.target?.result || ''));
+                  reader.readAsText(f);
+                }}
+              />
+            </label>
           </div>
         </div>
 
@@ -167,7 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClose();
               }
             }}
-            className="text-xs text-[var(--error)] hover:underline cursor-pointer"
+            className="text-sm text-[var(--error)] hover:underline cursor-pointer"
           >
             重置預設資料
           </button>
@@ -179,11 +204,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 dailyGoal,
                 obsidianVault: obsidianVault.trim(),
                 obsidianFolder: obsidianFolder.trim(),
-                theme
+                theme,
+                fontScale
               });
               onClose();
             }}
-            className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+            className="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
           >
             儲存設定
           </button>

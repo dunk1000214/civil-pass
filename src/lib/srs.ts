@@ -35,7 +35,8 @@ export function createInitialState(): WorkbenchState {
       dailyGoal: 3,
       obsidianVault: '',
       obsidianFolder: '土木技師',
-      theme: 'light'
+      theme: 'light',
+      fontScale: 'normal'
     },
     exemptSubjects: {
       management: true

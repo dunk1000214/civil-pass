@@ -14,6 +14,8 @@ export type ExampleStatus = 'untested' | 'stuck' | 'hinted' | 'mastered';
 
 export type MasteryLevel = 0 | 1 | 2; // 0=生疏, 1=略懂, 2=熟練
 
+export type FontScale = 'normal' | 'large' | 'xlarge';
+
 export interface SubjectDef {
   id: SubjectId;
   name: string;
@@ -74,11 +76,12 @@ export interface UserSettings {
   obsidianVault: string;
   obsidianFolder: string;
   theme: 'light' | 'dark';
+  fontScale: FontScale;
 }
 
 export interface WorkbenchState {
   version: number;
-  updatedAt: string; // ISO timestamp for cloud sync conflict comparison
+  updatedAt: string;
   settings: UserSettings;
   exemptSubjects: Partial<Record<SubjectId, boolean>>;
   scores: Record<SubjectId, number>;

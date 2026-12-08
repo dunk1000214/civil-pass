@@ -46,7 +46,6 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [currentCardId, setCurrentCardId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState<boolean>(false);
 
-  // Manual Card Modal (for GoodNotes screenshot / custom mistake card)
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [draftSubject, setDraftSubject] = useState<SubjectId>('struct_design');
   const [draftType, setDraftType] = useState<CardType>('mistake');
@@ -89,7 +88,6 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
 
   const currentCard = studyDeck.find((c) => c.id === currentCardId) || studyDeck[0] || null;
 
-  // Spacebar shortcut to flip
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || subView !== 'study' || flipped || showAddModal || !currentCard) {
@@ -155,38 +153,40 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Filter & Subview Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            onClick={() => setSubView('study')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-              subView === 'study'
-                ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'
-            }`}
-          >
-            翻卡複習 ({studyDeck.length})
-          </button>
-          <button
-            onClick={() => setSubView('browse')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
-              subView === 'browse'
-                ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]'
-            }`}
-          >
-            瀏覽牌組 ({activeCards.length})
-          </button>
+      {/* Filter Bar */}
+      <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setSubView('study')}
+              className={`tap-scale min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-semibold cursor-pointer ${
+                subView === 'study'
+                  ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                  : 'bg-[var(--surface)] text-[var(--muted)]'
+              }`}
+            >
+              翻卡 ({studyDeck.length})
+            </button>
+            <button
+              onClick={() => setSubView('browse')}
+              className={`tap-scale min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-semibold cursor-pointer ${
+                subView === 'browse'
+                  ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                  : 'bg-[var(--surface)] text-[var(--muted)]'
+              }`}
+            >
+              牌組 ({activeCards.length})
+            </button>
+          </div>
           <button
             onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer"
+            className="tap-scale min-h-[40px] inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-sm font-medium cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" /> 拍照記錯題 / 手動建卡
+            <Plus className="w-4 h-4" /> 拍照記錯題
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <select
             value={subjectFilter}
             onChange={(e) => {
@@ -194,7 +194,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               setCurrentCardId(null);
               setFlipped(false);
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+            className="flex-1 min-w-[120px] px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--fg)]"
           >
             <option value="all">全部應考科目</option>
             {activeSubjects.map((s) => (
@@ -211,7 +211,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               setCurrentCardId(null);
               setFlipped(false);
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+            className="flex-1 min-w-[120px] px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--fg)]"
           >
             <option value="all">全部卡型</option>
             {(Object.keys(CARD_TYPE_META) as CardType[]).map((k) => (
@@ -222,7 +222,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
           </select>
 
           {subView === 'study' && (
-            <label className="flex items-center gap-1.5 text-xs text-[var(--muted)] cursor-pointer select-none">
+            <label className="flex items-center gap-1.5 text-sm text-[var(--muted)] cursor-pointer select-none px-1">
               <input
                 type="checkbox"
                 checked={onlyDue}
@@ -231,40 +231,36 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   setCurrentCardId(null);
                   setFlipped(false);
                 }}
-                className="accent-[var(--primary)]"
+                className="w-4 h-4 accent-[var(--primary)]"
               />
-              只看今日到期
+              僅今日到期
             </label>
           )}
         </div>
       </div>
 
-      {/* Mode Banner */}
       {presetBanner && subView === 'study' && (
-        <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs">
-          <span>
-            任務模式：<strong className="text-[var(--primary)]">{presetBanner}</strong>
-          </span>
+        <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm">
+          <span className="font-semibold text-[var(--primary)]">{presetBanner}</span>
           <button
             onClick={() => {
               onClearBanner();
               setTypeFilter('all');
               setSubjectFilter('all');
             }}
-            className="text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+            className="text-xs text-[var(--muted)] hover:text-[var(--fg)] shrink-0 ml-2 cursor-pointer"
           >
             顯示全部
           </button>
         </div>
       )}
 
-      {/* Subview: STUDY */}
       {subView === 'study' ? (
         !currentCard ? (
           <div className="p-8 rounded-2xl bg-[var(--card)] border border-[var(--border)] text-center space-y-3">
-            <div className="text-base font-semibold text-[var(--success)]">這批篩選的到期卡片已經刷完！</div>
-            <p className="text-xs text-[var(--muted)]">
-              你可以取消勾選「只看今日到期」提前預習，或切換其他科目與卡型。
+            <div className="text-base font-bold text-[var(--success)]">這批篩選卡片已全部刷完！</div>
+            <p className="text-sm text-[var(--muted)]">
+              可以取消勾選「僅今日到期」提前預習，或切換其他科目。
             </p>
             <button
               onClick={() => {
@@ -273,7 +269,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 setCurrentCardId(null);
                 setFlipped(false);
               }}
-              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+              className="tap-scale min-h-[46px] px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
             >
               顯示全部卡片提前預習
             </button>
@@ -286,15 +282,12 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   className="w-2.5 h-2.5 rounded-full"
                   style={{ backgroundColor: getSubjectById(currentCard.subjectId).accentHex }}
                 />
-                <span className="text-xs font-semibold">
+                <span className="text-sm font-bold">
                   {getSubjectById(currentCard.subjectId).name}
                 </span>
-                <span className="text-xs px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">
+                <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">
                   {CARD_TYPE_META[currentCard.type]?.label || currentCard.type}
                 </span>
-                {currentCard.sourceRef && (
-                  <span className="text-xs text-[var(--muted)]">{currentCard.sourceRef}</span>
-                )}
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -308,22 +301,27 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                       }
                     )
                   }
-                  className="inline-flex items-center gap-1 text-xs text-[var(--warning)] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--warning)] cursor-pointer"
                 >
-                  <HelpCircle className="w-3.5 h-3.5" /> 標記觀念待補
+                  <HelpCircle className="w-4 h-4" /> 待補
                 </button>
-                <span className="text-xs text-[var(--muted)] tabular-nums">剩餘 {studyDeck.length} 張</span>
+                <span className="text-xs font-medium text-[var(--muted)] tabular-nums">
+                  剩 {studyDeck.length} 張
+                </span>
               </div>
             </div>
 
             <div className="p-5 sm:p-7 space-y-4">
-              <RichContent content={currentCard.front} className="text-sm sm:text-base" />
+              {currentCard.sourceRef && (
+                <div className="text-xs text-[var(--muted)]">{currentCard.sourceRef}</div>
+              )}
+              <RichContent content={currentCard.front} className="text-base sm:text-lg" />
 
               {currentCard.imageData && (
                 <img
                   src={currentCard.imageData}
-                  alt="GoodNotes 題目或算式截圖"
-                  className="max-h-64 rounded-xl border border-[var(--border)] object-contain"
+                  alt="GoodNotes 截圖"
+                  className="max-h-72 rounded-xl border border-[var(--border)] object-contain"
                 />
               )}
 
@@ -332,7 +330,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   {currentCard.errorTags.map((tag) => (
                     <span
                       key={tag}
-                      className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--warning)]"
+                      className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--warning)]"
                     >
                       #{tag}
                     </span>
@@ -345,19 +343,17 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               <div className="px-5 sm:px-7 pb-6">
                 <button
                   onClick={() => setFlipped(true)}
-                  className="w-full py-3.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)] text-sm font-medium transition cursor-pointer"
+                  className="tap-scale w-full min-h-[52px] py-3.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)] text-base font-semibold cursor-pointer"
                 >
-                  翻開標準答案 / 解題 SOP（空白鍵）
+                  翻開標準答案 / 解題 SOP
                 </button>
               </div>
             ) : (
               <div className="card-reveal px-5 sm:px-7 py-5 bg-[var(--surface)] border-t border-[var(--border)] space-y-5">
-                <RichContent content={currentCard.back} className="text-xs sm:text-sm" />
+                <RichContent content={currentCard.back} className="text-base" />
 
-                <div className="space-y-2 pt-3 border-t border-[var(--border)]">
-                  <div className="text-xs text-[var(--muted)]">
-                    評估回想程度（自動排程下次複習日）：
-                  </div>
+                <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
+                  <div className="text-xs text-[var(--muted)]">評估回想程度（自動排程下次複習）：</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {(
                       [
@@ -374,9 +370,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                           setFlipped(false);
                           setCurrentCardId(null);
                         }}
-                        className="p-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition text-center cursor-pointer"
+                        className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-center cursor-pointer"
                       >
-                        <div className="text-xs font-semibold" style={{ color: opt.color }}>
+                        <div className="text-sm font-bold" style={{ color: opt.color }}>
                           {opt.label}
                         </div>
                         <div className="text-xs text-[var(--muted)] mt-0.5">
@@ -391,17 +387,16 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
           </div>
         )
       ) : (
-        /* Subview: BROWSE & EXPORT */
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜尋關鍵字（例：連續壁、誤差傳播、傾角變位）..."
-                className="w-full pl-8 pr-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                placeholder="搜尋關鍵字（例：連續壁、誤差傳播）..."
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-[var(--fg)]"
               />
             </div>
             <button
@@ -410,11 +405,11 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   `技師破關卡片備份_${today}.md`,
                   exportCardsToObsidianMd(browseList)
                 );
-                onNotify('已匯出目前卡片清單為 Obsidian .md 檔！');
+                onNotify('已匯出卡片為 Obsidian .md 檔！');
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer"
+              className="tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm font-medium cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" /> 匯出 Obsidian 備份 (.md)
+              <Download className="w-4 h-4" /> 匯出 .md
             </button>
           </div>
 
@@ -424,17 +419,17 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               return (
                 <div
                   key={c.id}
-                  className="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] flex flex-col justify-between gap-2.5"
+                  className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--border)] flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
-                          className="w-2 h-2 rounded-full"
+                          className="w-2.5 h-2.5 rounded-full"
                           style={{ backgroundColor: sub.accentHex }}
                         />
-                        <span className="text-xs font-semibold">{sub.name}</span>
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)]">
+                        <span className="text-sm font-bold">{sub.name}</span>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)]">
                           {CARD_TYPE_META[c.type]?.label}
                         </span>
                       </div>
@@ -443,8 +438,8 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                       </span>
                     </div>
                     <RichContent
-                      content={c.front.slice(0, 130) + (c.front.length > 130 ? '…' : '')}
-                      className="text-xs sm:text-sm"
+                      content={c.front.slice(0, 120) + (c.front.length > 120 ? '…' : '')}
+                      className="text-sm"
                     />
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
@@ -455,7 +450,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                         setCurrentCardId(c.id);
                         setFlipped(false);
                       }}
-                      className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
+                      className="text-sm font-semibold text-[var(--primary)] cursor-pointer"
                     >
                       單獨練習這張
                     </button>
@@ -463,7 +458,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                       onClick={() => onDeleteCard(c.id)}
                       className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" /> 刪除
+                      <Trash2 className="w-4 h-4" /> 刪除
                     </button>
                   </div>
                 </div>
@@ -473,27 +468,27 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
         </div>
       )}
 
-      {/* Manual Card / GoodNotes Screenshot Modal */}
+      {/* Manual Card Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 my-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">拍照記錯題 / 手動新增單張卡</h3>
+              <h3 className="text-base font-bold">拍照記錯題 / 手動建卡</h3>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="p-1 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                className="p-2 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs text-[var(--muted)] mb-1">科目</label>
                 <select
                   value={draftSubject}
                   onChange={(e) => setDraftSubject(e.target.value as SubjectId)}
-                  className="w-full px-2.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
                 >
                   {activeSubjects.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -507,7 +502,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 <select
                   value={draftType}
                   onChange={(e) => setDraftType(e.target.value as CardType)}
-                  className="w-full px-2.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
                 >
                   {(Object.keys(CARD_TYPE_META) as CardType[]).map((k) => (
                     <option key={k} value={k}>
@@ -525,7 +520,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 value={draftFront}
                 onChange={(e) => setDraftFront(e.target.value)}
                 placeholder="例：112年結分第2題 — 遇到支承沉陷的連續梁第一步要算什麼？"
-                className="w-full p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                className="w-full p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
 
@@ -538,30 +533,26 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 value={draftBack}
                 onChange={(e) => setDraftBack(e.target.value)}
                 placeholder="寫下公式、步驟或易錯提醒..."
-                className="w-full p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                className="w-full p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs text-[var(--muted)] mb-1">
-                  GoodNotes 筆記本與頁碼（選填）
-                </label>
+                <label className="block text-xs text-[var(--muted)] mb-1">GoodNotes 頁碼（選填）</label>
                 <input
                   type="text"
                   value={draftGoodnotes}
                   onChange={(e) => setDraftGoodnotes(e.target.value)}
                   placeholder="例：RC錯題本 p.18"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[var(--muted)] mb-1">
-                  附加 GoodNotes 截圖／照片（自動壓縮）
-                </label>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs cursor-pointer hover:border-[var(--primary)]">
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  {draftImage ? '已選取圖片（點此更換）' : '選擇截圖 / 拍照'}
+                <label className="block text-xs text-[var(--muted)] mb-1">附加截圖／照片</label>
+                <label className="min-h-[44px] inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer">
+                  <ImagePlus className="w-4 h-4" />
+                  {draftImage ? '已選取圖片（更換）' : '選擇截圖 / 拍照'}
                   <input
                     type="file"
                     accept="image/*"
@@ -577,14 +568,10 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
 
             {draftImage && (
               <div className="flex items-start gap-2">
-                <img
-                  src={draftImage}
-                  alt="預覽"
-                  className="max-h-24 rounded-lg border border-[var(--border)]"
-                />
+                <img src={draftImage} alt="預覽" className="max-h-24 rounded-lg border border-[var(--border)]" />
                 <button
                   onClick={() => setDraftImage('')}
-                  className="text-xs text-[var(--error)] hover:underline cursor-pointer"
+                  className="text-sm text-[var(--error)] hover:underline cursor-pointer"
                 >
                   移除圖片
                 </button>
@@ -605,7 +592,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                           prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]
                         )
                       }
-                      className={`px-2.5 py-1 rounded-full text-xs border cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-full text-xs border cursor-pointer ${
                         active
                           ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
                           : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
@@ -621,13 +608,13 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setShowAddModal(false)}
-                className="px-3.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm cursor-pointer"
               >
                 取消
               </button>
               <button
                 onClick={handleSaveManual}
-                className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
               >
                 儲存並排入複習
               </button>

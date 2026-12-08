@@ -2,13 +2,13 @@
 @import "katex/dist/katex.min.css";
 
 :root {
-  --bg: #f8fafc;
+  --bg: #f4f6f9;
   --card: #ffffff;
-  --surface: #f1f5f9;
-  --border: #e2e8f0;
+  --surface: #edf2f7;
+  --border: #dfe5ee;
   --border-subtle: #edf2f7;
   --fg: #0f172a;
-  --muted: #64748b;
+  --muted: #526075;
   --primary: #1e3a5f;
   --primary-hover: #162d4a;
   --primary-fg: #ffffff;
@@ -16,14 +16,15 @@
   --warning: #d97706;
   --error: #dc2626;
   --callout-bg: #ffffff;
+  --glass-bg: rgba(255, 255, 255, 0.88);
 }
 
 html.dark {
   --bg: #0b1120;
-  --card: #111827;
-  --surface: #1e293b;
-  --border: #273449;
-  --border-subtle: #1f2937;
+  --card: #131c2e;
+  --surface: #1d293e;
+  --border: #2a3952;
+  --border-subtle: #1f2b40;
   --fg: #f1f5f9;
   --muted: #94a3b8;
   --primary: #38bdf8;
@@ -33,23 +34,74 @@ html.dark {
   --warning: #fbbf24;
   --error: #f87171;
   --callout-bg: #0f172a;
+  --glass-bg: rgba(19, 28, 46, 0.9);
+}
+
+/* Comfortable mobile-first scalable root typography */
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
+html.font-large {
+  font-size: 17.5px;
+}
+
+html.font-xlarge {
+  font-size: 19px;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
-html,
 body {
   margin: 0;
   padding: 0;
   background-color: var(--bg);
   color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
-  font-size: 14px;
-  line-height: 1.6;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
-  padding-bottom: env(safe-area-inset-bottom);
+  overscroll-behavior-y: none;
+}
+
+button,
+a,
+label {
+  touch-action: manipulation;
+}
+
+/* Prevent iOS Safari auto-zoom on form controls by enforcing >= 16px */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
+@media (min-width: 768px) {
+  input,
+  textarea,
+  select {
+    font-size: 0.9375rem;
+  }
+}
+
+.glass-bar {
+  background-color: var(--glass-bg);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -71,27 +123,27 @@ body {
   }
 }
 
-/* KaTeX dark mode & overflow polish */
+/* KaTeX overflow & readability */
 .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 8px 10px;
-  margin: 8px 0;
-  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  border-radius: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
 }
 
 .katex {
-  font-size: 1.04em;
+  font-size: 1.06em;
 }
 
 .obs-callout {
-  border-left: 3px solid var(--warning);
+  border-left: 3.5px solid var(--warning);
   background: var(--callout-bg);
-  border-radius: 0 8px 8px 0;
-  padding: 10px 12px;
-  margin: 8px 0;
+  border-radius: 0 10px 10px 0;
+  padding: 12px 14px;
+  margin: 10px 0;
 }
 .obs-callout.danger {
   border-left-color: var(--error);
@@ -106,12 +158,19 @@ body {
 @keyframes fadeSlide {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.tap-scale {
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.tap-scale:active {
+  transform: scale(0.98);
 }
 
 input:focus,

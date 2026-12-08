@@ -39,7 +39,6 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   });
   const [hintLevel, setHintLevel] = useState<number>(0);
 
-  // Pacing timer
   const defaultSeconds = mode === 'skeleton' ? 10 * 60 : 25 * 60;
   const [secondsLeft, setSecondsLeft] = useState<number>(defaultSeconds);
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
@@ -104,41 +103,33 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Mode Switch + Filter + Timer Bar */}
+      {/* Mode Switch + Timer Bar */}
       <div className="p-3.5 sm:p-4 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              onClick={() => handleModeSwitch('skeleton')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
-                isSkel
-                  ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
-                  : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5" /> 步驟速刷（10分・不按計算機）
-            </button>
-            <button
-              onClick={() => handleModeSwitch('fullcalc')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
-                !isSkel
-                  ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
-                  : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
-              }`}
-            >
-              <Calculator className="w-3.5 h-3.5" /> 實算到底（25分・按計算機驗單位）
-            </button>
-          </div>
-          <div className="text-xs text-[var(--muted)]">
-            本週 70/30 比例：速刷 {skelPct}% ／ 實算 {calcPct}%
-            {ratio.skeletonCount >= 3 && calcPct < 25 && (
-              <span className="text-[var(--warning)] font-medium ml-1">（週末記得實算 1 題）</span>
-            )}
-          </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={() => handleModeSwitch('skeleton')}
+            className={`tap-scale min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border transition cursor-pointer ${
+              isSkel
+                ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
+            }`}
+          >
+            <Zap className="w-4 h-4 shrink-0" /> 步驟速刷 10分
+          </button>
+          <button
+            onClick={() => handleModeSwitch('fullcalc')}
+            className={`tap-scale min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border transition cursor-pointer ${
+              !isSkel
+                ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
+            }`}
+          >
+            <Calculator className="w-4 h-4 shrink-0" /> 實算到底 25分
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2 flex-wrap flex-1">
             <select
               value={subjectFilter}
               onChange={(e) => {
@@ -146,38 +137,40 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 setSubjectFilter(v);
                 handleDrawNext(v);
               }}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg)]"
+              className="px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--fg)]"
             >
-              <option value="all">全部應考科目 ({state.examples.filter((x) => !state.exemptSubjects[x.subjectId]).length} 題)</option>
+              <option value="all">
+                全部科目 ({state.examples.filter((x) => !state.exemptSubjects[x.subjectId]).length}題)
+              </option>
               {activeSubjects.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({state.examples.filter((x) => x.subjectId === s.id).length} 題)
+                  {s.name} ({state.examples.filter((x) => x.subjectId === s.id).length}題)
                 </option>
               ))}
             </select>
 
             <button
               onClick={() => handleDrawNext()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium transition cursor-pointer"
+              className="tap-scale min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-sm font-medium cursor-pointer"
             >
-              <Shuffle className="w-3.5 h-3.5" /> 隨機盲抽下一題（優先後段）
+              <Shuffle className="w-4 h-4" /> 盲抽下一題
             </button>
           </div>
 
           <div className="flex items-center gap-1.5">
             <span
-              className={`inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border ${
+              className={`inline-flex items-center gap-1 font-mono text-sm font-bold tabular-nums px-3 py-2 rounded-xl bg-[var(--surface)] border ${
                 secondsLeft === 0 ? 'border-[var(--error)] text-[var(--error)]' : 'border-[var(--border)]'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
+              <Clock className="w-4 h-4" />
               {formatClock(secondsLeft)}
             </span>
             <button
               onClick={() => setTimerRunning((r) => !r)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+              className="tap-scale min-h-[42px] inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-medium cursor-pointer"
             >
-              {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               {timerRunning ? '暫停' : '計時'}
             </button>
             <button
@@ -185,24 +178,31 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 setTimerRunning(false);
                 setSecondsLeft(defaultSeconds);
               }}
-              className="p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-              title="重置計時器"
+              className="tap-scale w-10 h-10 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--muted)] cursor-pointer"
+              title="重置"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        <div className="text-xs text-[var(--muted)]">
+          本週 70/30 比例：速刷 {skelPct}% ／ 實算 {calcPct}%
+          {ratio.skeletonCount >= 3 && calcPct < 25 && (
+            <span className="text-[var(--warning)] font-medium ml-1">（週末記得實算 1 題）</span>
+          )}
         </div>
       </div>
 
       {!activeEx ? (
         <div className="p-8 rounded-2xl bg-[var(--card)] border border-[var(--border)] text-center space-y-3">
-          <div className="text-sm font-semibold">此科目尚未匯入講義例題</div>
-          <p className="text-xs text-[var(--muted)]">
-            到「一貼全自動轉化箱」貼上 NotebookLM 筆記，系統就會自動把所有【例題】與講義頁碼拆成盲測題！
+          <div className="text-base font-bold">此科目尚未匯入講義例題</div>
+          <p className="text-sm text-[var(--muted)]">
+            到「轉化」頁貼上 NotebookLM 筆記，系統會自動把所有【例題】與講義頁碼拆進來！
           </p>
           <button
             onClick={onGotoConvert}
-            className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-medium cursor-pointer"
+            className="tap-scale min-h-[46px] px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
           >
             前往匯入 NotebookLM 筆記
           </button>
@@ -217,10 +217,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   className="w-2.5 h-2.5 rounded-full"
                   style={{ backgroundColor: getSubjectById(activeEx.subjectId).accentHex }}
                 />
-                <span className="text-xs font-semibold">{getSubjectById(activeEx.subjectId).name}</span>
-                <span className="text-xs text-[var(--muted)]">{activeEx.chapter.split('：')[0]}</span>
+                <span className="text-sm font-bold">{getSubjectById(activeEx.subjectId).name}</span>
                 {activeEx.typeIndex > activeEx.totalTypes / 2 && (
-                  <span className="text-xs px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--primary)]">
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--primary)] font-medium">
                     後段防盲點
                   </span>
                 )}
@@ -234,59 +233,58 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     () => handleDrawNext()
                   )
                 }
-                className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--warning)] text-[var(--warning)] font-medium cursor-pointer"
+                className="tap-scale inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--warning)] text-[var(--warning)] font-semibold cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5" /> 卡超 10 分鐘・停損跳題
+                <HelpCircle className="w-4 h-4" /> 卡超 10 分鐘・停損
               </button>
             </div>
 
             <div className="p-4 sm:p-6 space-y-5">
-              {/* No-spoiler GoodNotes pointer */}
-              <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2">
-                <div className="text-xs font-medium text-[var(--primary)]">
+              <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
+                <div className="text-sm font-medium text-[var(--primary)] leading-snug">
                   {isSkel
-                    ? '⚡ 步驟速刷模式：翻開 GoodNotes 遮住解答，只需寫出「題型判斷 ＋ 公式參數代換 ＋ 步驟骨架」，免按計算機！'
-                    : '🧮 實算到底模式：翻開 GoodNotes 遮住解答，請實際按計算機算到最終數值，特別核對單位換算！'}
+                    ? '⚡ 步驟速刷：遮住解答，只需寫出「公式＋參數代換＋步驟」，不用按計算機！'
+                    : '🧮 實算到底：遮住解答，按計算機算到最終數值並核對單位！'}
                 </div>
-                <div className="flex flex-wrap items-baseline gap-2.5 pt-1">
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <span className="text-xl font-bold tracking-tight">{activeEx.exampleLabel}</span>
-                  <span className="text-sm font-semibold px-2.5 py-0.5 rounded-md bg-[var(--primary)] text-[var(--primary-fg)]">
+                  <span className="text-sm font-semibold px-3 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)]">
                     講義頁碼：{activeEx.pageRef}
                   </span>
                 </div>
               </div>
 
-              {/* 4-Layer Progressive Hints + Final Answer Check */}
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-[var(--muted)]">
-                  卡住時依序剝開提示（避免直接偷看整份解答）：
+              {/* 4-Layer Progressive Hints */}
+              <div className="space-y-2.5">
+                <div className="text-sm font-semibold text-[var(--muted)]">
+                  卡住時依序剝開提示（不要直接偷看解答）：
                 </div>
 
                 {[
                   {
                     lv: 1,
-                    btn: '第 1 層提示：這題屬於哪種題型與解題方向？',
-                    label: '第 1 層・題型與解題方向',
+                    btn: '第 1 層：這題屬於哪種題型與方向？',
+                    label: '第 1 層・題型與方向',
                     content: activeEx.hint1Direction,
                     accent: 'var(--primary)'
                   },
                   {
                     lv: 2,
-                    btn: '第 2 層提示：本題型「必背公式與參數單位」速查',
+                    btn: '第 2 層：必背公式與參數單位速查',
                     label: '第 2 層・必背公式與參數單位',
                     content: activeEx.hint2Formulas,
                     accent: 'var(--primary)'
                   },
                   {
                     lv: 3,
-                    btn: '第 3 層提示：標準解題步驟 (SOP) 骨架',
+                    btn: '第 3 層：標準解題步驟 (SOP) 骨架',
                     label: '第 3 層・標準解題步驟 (SOP)',
                     content: activeEx.hint3Sop,
                     accent: 'var(--primary)'
                   },
                   {
                     lv: 4,
-                    btn: '第 4 層提示：考場易錯地雷與正負號檢核',
+                    btn: '第 4 層：考場易錯地雷與正負號檢核',
                     label: '第 4 層・考場避雷檢核',
                     content: activeEx.hint4Trap,
                     accent: 'var(--warning)'
@@ -301,26 +299,26 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 ].map((h) => (
                   <div key={h.lv} className="rounded-xl border border-[var(--border)] overflow-hidden">
                     {hintLevel >= h.lv ? (
-                      <div className="card-reveal p-3.5 bg-[var(--surface)] space-y-1.5">
-                        <div className="text-xs font-semibold" style={{ color: h.accent }}>
+                      <div className="card-reveal p-4 bg-[var(--surface)] space-y-1.5">
+                        <div className="text-xs font-bold" style={{ color: h.accent }}>
                           {h.label}
                         </div>
-                        <RichContent content={h.content} className="text-xs sm:text-sm" />
+                        <RichContent content={h.content} className="text-base" />
                       </div>
                     ) : (
                       <button
                         onClick={() => setHintLevel((prev) => Math.max(prev, h.lv))}
-                        className="w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-[var(--surface)] transition flex items-center justify-between gap-2 cursor-pointer"
+                        className="tap-scale w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium hover:bg-[var(--surface)] transition flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <span className="inline-flex items-center gap-2">
                           {h.lv === 5 ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)] shrink-0" />
+                            <CheckCircle2 className="w-4 h-4 text-[var(--success)] shrink-0" />
                           ) : (
-                            <Unlock className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                            <Unlock className="w-4 h-4 text-[var(--muted)] shrink-0" />
                           )}
                           {h.btn}
                         </span>
-                        <span className="text-[var(--muted)] shrink-0">展開</span>
+                        <span className="text-xs text-[var(--muted)] shrink-0">展開</span>
                       </button>
                     )}
                   </div>
@@ -328,40 +326,38 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               </div>
 
               {/* Self-Rating */}
-              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-                <div className="text-xs text-[var(--muted)]">
-                  記錄本次「{isSkel ? '步驟速刷' : '實算到底'}」結果（自動調整下次盲抽權重）：
-                </div>
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+                <div className="text-sm text-[var(--muted)]">記錄本次結果：</div>
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => {
                       onRateExample(activeEx.id, 'stuck', mode);
                       handleDrawNext();
                     }}
-                    className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--error)] transition text-center cursor-pointer"
+                    className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--error)] text-center cursor-pointer"
                   >
-                    <div className="text-xs font-semibold text-[var(--error)]">還是卡住</div>
-                    <div className="text-xs text-[var(--muted)] mt-0.5">下次優先重抽</div>
+                    <div className="text-sm font-bold text-[var(--error)]">卡住</div>
+                    <div className="text-xs text-[var(--muted)] mt-0.5">優先重抽</div>
                   </button>
                   <button
                     onClick={() => {
                       onRateExample(activeEx.id, 'hinted', mode);
                       handleDrawNext();
                     }}
-                    className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--warning)] transition text-center cursor-pointer"
+                    className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--warning)] text-center cursor-pointer"
                   >
-                    <div className="text-xs font-semibold text-[var(--warning)]">靠提示寫出</div>
-                    <div className="text-xs text-[var(--muted)] mt-0.5">過幾天重測</div>
+                    <div className="text-sm font-bold text-[var(--warning)]">靠提示</div>
+                    <div className="text-xs text-[var(--muted)] mt-0.5">幾天重測</div>
                   </button>
                   <button
                     onClick={() => {
                       onRateExample(activeEx.id, 'mastered', mode);
                       handleDrawNext();
                     }}
-                    className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--success)] transition text-center cursor-pointer"
+                    className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--success)] text-center cursor-pointer"
                   >
-                    <div className="text-xs font-semibold text-[var(--success)]">獨立掌握</div>
-                    <div className="text-xs text-[var(--muted)] mt-0.5">移出盲抽池</div>
+                    <div className="text-sm font-bold text-[var(--success)]">獨立掌握</div>
+                    <div className="text-xs text-[var(--muted)] mt-0.5">移出盲池</div>
                   </button>
                 </div>
               </div>
@@ -371,10 +367,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           {/* Side Pool List */}
           <div className="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold">講義盲測題庫 ({pool.length} 題)</h3>
-              <span className="text-xs text-[var(--muted)]">點題直接切換</span>
+              <h3 className="text-sm font-bold">講義盲測題庫 ({pool.length} 題)</h3>
             </div>
-            <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[420px] lg:max-h-[540px] overflow-y-auto pr-1">
               {pool.map((ex) => {
                 const isSel = ex.id === activeEx.id;
                 const dotColor =
@@ -392,16 +387,16 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                       setActiveId(ex.id);
                       setHintLevel(0);
                     }}
-                    className={`w-full text-left p-2.5 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`tap-scale w-full text-left p-3 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
                       isSel
                         ? 'bg-[var(--surface)] border-[var(--primary)]'
-                        : 'bg-[var(--bg)] border-[var(--border-subtle)] hover:border-[var(--border)]'
+                        : 'bg-[var(--bg)] border-[var(--border-subtle)]'
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">
+                      <div className="text-sm font-semibold truncate">
                         {ex.exampleLabel}{' '}
-                        <span className="text-[var(--muted)]">{ex.pageRef}</span>
+                        <span className="text-xs font-normal text-[var(--muted)]">{ex.pageRef}</span>
                       </div>
                       <div className="text-xs text-[var(--muted)] truncate">
                         {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}

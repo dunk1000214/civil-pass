@@ -11,12 +11,6 @@ export interface ParsedNotebookResult {
   examples: BlindExample[];
 }
 
-/**
- * Cleans raw NotebookLM / Gemini text into Obsidian-native Markdown:
- * - Converts \\(...\\) and \(...\) to $...$
- * - Converts \\[...\\] and \[...\] to $$...$$
- * - Strips conversational intro/outro fluff
- */
 export function convertRawToObsidianMd(rawText: string): string {
   let text = String(rawText || '').replace(/\r\n/g, '\n').trim();
   if (!text) return '';
@@ -31,12 +25,10 @@ export function convertRawToObsidianMd(rawText: string): string {
 
   text = text.replace(/\n\*{3,}\s*\n+💡[\s\S]*$/m, '').trim();
 
-  // Display math: \\[...\\] or \[...\] -> $$...$$
   text = text.replace(/\\\\?\[([\s\S]*?)\\\\?\]/g, (_, inner: string) => {
     return `\n$$\n${inner.trim()}\n$$\n`;
   });
 
-  // Inline math: \\(...\\) or \(...\) -> $...$
   text = text.replace(/\\\\?\(([\s\S]*?)\\\\?\)/g, (_, inner: string) => {
     return `$${inner.trim()}$`;
   });
@@ -52,13 +44,13 @@ export function detectSubjectFromText(text: string): SubjectId {
   if (/鋼筋混凝土|RC|401-|鋼結構|鋼構|挫屈|剪力筋|箍筋|耐震/.test(sample)) {
     return 'struct_design';
   }
-  if (/土壤力學|基礎工程|大地|壓密|土壓力|邊坡|承載力|三軸|流網/.test(sample)) {
+  if (/土壤力學|基礎工程|大地|壓密|土壓力|邊坡|承載力|三軸|流網|工程地質/.test(sample)) {
     return 'geotech';
   }
-  if (/測量|誤差傳播|導線|水準|單曲線|GNSS|平差/.test(sample)) {
+  if (/測量|誤差傳播|導線|水準|單曲線|GNSS|平差|全站儀/.test(sample)) {
     return 'surveying';
   }
-  if (/施工法|連續壁|懸臂工法|隧道|NATM|潛盾|基樁|大體積混凝土/.test(sample)) {
+  if (/施工法|連續壁|懸臂工法|隧道|NATM|潛盾|基樁|大體積混凝土|瀝青|工法/.test(sample)) {
     return 'construction';
   }
   if (/營建管理|PERT|CPM|採購法|品管/.test(sample)) {
@@ -112,8 +104,9 @@ export function parseNotebookLMDocument(
     const feature = getSub(/特徵|條件|適用/);
     const formulas = getSub(/必背公式|參數|單位/);
     const idea = getSub(/思路|原理/);
-    const sop = getSub(/步驟|SOP|流程/i);
-    const trap = getSub(/混淆|易錯|地雷|注意|重點/);
+    const sop = getSub(/步驟|SOP|流程|口訣/i);
+    const defects = getSub(/缺失|防治|對策|破壞/);
+    const trap = getSub(/混淆|易錯|地雷|注意|重點|比較/);
     const exSection = getSub(/例題|參考|考古/);
 
     if (formulas) {
@@ -126,16 +119,26 @@ export function parseNotebookLMDocument(
       });
     }
 
-    if (idea || sop) {
-      const front = `【${shortChapter}】\n**${typeTitle}**\n\n${
-        feature
-          ? `看到以下題型特徵，請立刻反射解題步驟 (SOP)：\n${feature}`
-          : '請默背此題型的標準解題步驟 (SOP)：'
-      }`;
+    if (idea || sop || defects) {
+      const isEssayStyle = !!defects && !formulas && !exSection;
+      const front = isEssayStyle
+        ? `【${shortChapter}】\n**${typeTitle}**\n\n${
+            feature
+              ? `請依據以下條件，默背「標準施工步驟／口訣」與「常見缺失防治對策」：\n${feature}`
+              : '請默背此考點的標準施工步驟、口訣與常見缺失防治對策：'
+          }`
+        : `【${shortChapter}】\n**${typeTitle}**\n\n${
+            feature
+              ? `看到以下題型特徵，請立刻反射解題步驟 (SOP)：\n${feature}`
+              : '請默背此題型的標準解題步驟 (SOP)：'
+          }`;
+
       const backParts: string[] = [];
-      if (idea) backParts.push(`**【解題思路】**\n${idea}`);
-      if (sop) backParts.push(`**【解題步驟 SOP】**\n${sop}`);
+      if (idea) backParts.push(`**【核心思路】**\n${idea}`);
+      if (sop) backParts.push(`**【標準步驟 / 口訣】**\n${sop}`);
+      if (defects) backParts.push(`**【常見缺失與防治對策】**\n${defects}`);
       if (formulas) backParts.push(`**【必背公式與參數單位】**\n${formulas}`);
+
       sopCards.push({
         subjectId,
         type: 'sop',
@@ -151,7 +154,7 @@ export function parseNotebookLMDocument(
       trapCards.push({
         subjectId,
         type: 'trap',
-        front: `⚠️ 考場避雷（${shortType}）\n\n關於「**${trapTitle}**」，最常失分的陷阱是什麼？`,
+        front: `⚠️ 考場避雷（${shortType}）\n\n關於「**${trapTitle}**」，最常失分或混淆的重點是什麼？`,
         back: trap,
         sourceRef: `${shortChapter}｜${shortType}`
       });
@@ -191,7 +194,6 @@ export function parseNotebookLMDocument(
     }
   });
 
-  // Fallback for simple Q:/A: or plain ## blocks if user pastes custom notes
   if (formulaCards.length === 0 && sopCards.length === 0 && examples.length === 0) {
     if (/^Q[:：]/m.test(cleanMd)) {
       const blocks = cleanMd.split(/(?=^Q[:：])/m).map((b) => b.trim()).filter(Boolean);
@@ -230,13 +232,15 @@ export function parseNotebookLMDocument(
 
 export function materializeCards(
   parsed: ParsedNotebookResult,
-  prefix = 'imp'
+  prefix = 'imp',
+  tagAsQuickWin = false
 ): StudyCard[] {
   const today = todayISO();
   const stamp = Date.now();
   return [...parsed.formulaCards, ...parsed.sopCards, ...parsed.trapCards].map((c, idx) => ({
     id: `${prefix}_${stamp}_${idx}`,
     ...c,
+    type: tagAsQuickWin && c.type === 'sop' ? 'quick_win' : c.type,
     dueDate: today,
     interval: 0,
     ease: 2.5,

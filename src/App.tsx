@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
+  CalendarCheck,
   Cloud,
   CloudOff,
+  Crosshair,
   Flame,
+  Layers,
   Settings,
-  SlidersHorizontal
+  Sparkles,
+  Type
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 import { CloudSyncModal } from './components/CloudSyncModal';
@@ -27,15 +32,12 @@ import {
   previewNextInterval,
   saveLocalState
 } from './lib/srs';
-import {
-  getCurrentUser,
-  pullCloudState,
-  pushCloudState
-} from './lib/supabase';
+import { getCurrentUser, pullCloudState, pushCloudState } from './lib/supabase';
 import {
   BlindExample,
   CardType,
   ExampleStatus,
+  FontScale,
   MasteryLevel,
   PracticeMode,
   StudyCard,
@@ -46,17 +48,22 @@ import {
 
 type TabKey = 'today' | 'practice' | 'review' | 'convert' | 'subjects';
 
+const FONT_SCALE_ORDER: FontScale[] = ['normal', 'large', 'xlarge'];
+const FONT_SCALE_LABELS: Record<FontScale, string> = {
+  normal: '標準字體',
+  large: '大字體',
+  xlarge: '特大字體'
+};
+
 export default function App() {
   const [state, setState] = useState<WorkbenchState>(() => loadLocalState());
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [toast, setToast] = useState<string | null>(null);
 
-  // Navigation presets
   const [practiceModePreset, setPracticeModePreset] = useState<PracticeMode>('skeleton');
   const [reviewPresetType, setReviewPresetType] = useState<CardType | 'all'>('all');
   const [reviewBanner, setReviewBanner] = useState<string | null>(null);
 
-  // Modals
   const [showSettings, setShowSettings] = useState(false);
   const [showCloudModal, setShowCloudModal] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -67,7 +74,6 @@ export default function App() {
     afterCb?: () => void;
   }>({ open: false, subjectId: 'struct_analysis', source: '' });
 
-  // Cloud Sync State
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -80,18 +86,22 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 2800);
+    const id = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // Apply light/dark theme class to <html>
+  // Apply theme & fontScale classes to <html>
   useEffect(() => {
     const root = document.documentElement;
     if (state.settings.theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
-  }, [state.settings.theme]);
 
-  // Persist locally & debounced push to Supabase when logged in
+    root.classList.remove('font-large', 'font-xlarge');
+    if (state.settings.fontScale === 'large') root.classList.add('font-large');
+    if (state.settings.fontScale === 'xlarge') root.classList.add('font-xlarge');
+  }, [state.settings.theme, state.settings.fontScale]);
+
+  // Persist locally & debounced push to Supabase
   useEffect(() => {
     saveLocalState(state);
 
@@ -118,7 +128,6 @@ export default function App() {
     };
   }, [state, cloudUser]);
 
-  // Two-way sync helper
   const performSyncWithUser = useCallback(
     async (user: User, localSnapshot: WorkbenchState) => {
       setSyncStatus('syncing');
@@ -165,7 +174,6 @@ export default function App() {
     refreshCloudAuth();
   }, [refreshCloudAuth]);
 
-  // Mutator wrapper that always updates updatedAt timestamp
   const updateState = useCallback((updater: (prev: WorkbenchState) => WorkbenchState) => {
     setState((prev) => {
       const next = updater(prev);
@@ -173,7 +181,21 @@ export default function App() {
     });
   }, []);
 
-  // Handlers
+  const switchTab = (tab: TabKey) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const handleCycleFontScale = () => {
+    const cur = state.settings.fontScale || 'normal';
+    const next = FONT_SCALE_ORDER[(FONT_SCALE_ORDER.indexOf(cur) + 1) % FONT_SCALE_ORDER.length];
+    updateState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, fontScale: next }
+    }));
+    showNotice(`已切換為「${FONT_SCALE_LABELS[next]}」`);
+  };
+
   const handleRateCard = (cardId: string, quality: 1 | 2 | 3 | 4) => {
     const today = todayISO();
     let hitDailyGoal = false;
@@ -227,7 +249,7 @@ export default function App() {
     });
 
     if (hitDailyGoal) {
-      showNotice('今日微目標已達標！就算等下直接休息也已經維持不斷線了！');
+      showNotice('今日微目標達標！就算等下直接去睡覺也已經贏了！');
     }
   };
 
@@ -254,7 +276,7 @@ export default function App() {
     }));
     showNotice(
       mode === 'fullcalc'
-        ? '完成 1 題實算到底！已計入本週 70/30 比例'
+        ? '完成 1 題實算到底！已更新 70/30 比例'
         : '完成 1 題步驟速刷！繼續保持節奏'
     );
   };
@@ -266,7 +288,7 @@ export default function App() {
       examples: [...newExamples, ...prev.examples]
     }));
     showNotice(`一鍵入庫成功！新增 ${newCards.length} 張卡片 ＋ ${newExamples.length} 題盲測例題`);
-    setActiveTab(newExamples.length > 0 ? 'practice' : 'review');
+    switchTab(newExamples.length > 0 ? 'practice' : 'review');
   };
 
   const handleAddManualCard = (
@@ -305,7 +327,7 @@ export default function App() {
     const cb = stopLossModal.afterCb;
     setStopLossModal({ open: false, subjectId: 'struct_analysis', source: '' });
     if (cb) cb();
-    showNotice('已存入「10 分鐘觀念停損待補箱」，立刻換下一題不卡死！');
+    showNotice('已存入「10 分鐘觀念待補箱」，立刻換下一題不卡死！');
   };
 
   const handleResolveParking = (id: string) => {
@@ -328,7 +350,6 @@ export default function App() {
     }
   };
 
-  // Header stats
   const today = todayISO();
   const countdown = daysUntil(state.settings.examDate);
   const todayCount = state.activityLog[today] || 0;
@@ -341,238 +362,301 @@ export default function App() {
   ).length;
   const openParkingCount = state.conceptParkingLot.filter((p) => !p.resolved).length;
   const activeCount = SUBJECTS.filter((s) => !state.exemptSubjects[s.id]).length;
-  const exemptShorts = SUBJECTS.filter((s) => state.exemptSubjects[s.id]).map((s) => s.short);
+
+  const navItems: {
+    key: TabKey;
+    shortLabel: string;
+    fullLabel: string;
+    icon: React.FC<{ className?: string }>;
+    badge: string | null;
+    badgeTone: 'primary' | 'warning' | 'neutral';
+  }[] = [
+    {
+      key: 'today',
+      shortLabel: '今日',
+      fullLabel: '今日交錯菜單',
+      icon: CalendarCheck,
+      badge: openParkingCount > 0 ? String(openParkingCount) : null,
+      badgeTone: 'warning'
+    },
+    {
+      key: 'practice',
+      shortLabel: '盲測',
+      fullLabel: '講義盲測（雙模式）',
+      icon: Crosshair,
+      badge: pendingExamples > 0 ? String(pendingExamples) : null,
+      badgeTone: 'neutral'
+    },
+    {
+      key: 'review',
+      shortLabel: '閃卡',
+      fullLabel: '公式 / SOP / 避雷卡',
+      icon: Layers,
+      badge: dueCount > 0 ? String(dueCount) : null,
+      badgeTone: 'primary'
+    },
+    {
+      key: 'convert',
+      shortLabel: '轉化',
+      fullLabel: '一貼全自動轉化箱',
+      icon: Sparkles,
+      badge: null,
+      badgeTone: 'neutral'
+    },
+    {
+      key: 'subjects',
+      shortLabel: `${activeCount}科`,
+      fullLabel: `${activeCount}科診斷 / 免試`,
+      icon: BarChart3,
+      badge: null,
+      badgeTone: 'neutral'
+    }
+  ];
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-      <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 pb-20">
-        {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/icon.svg"
-              alt="技師破關"
-              className="w-9 h-9 rounded-xl shadow-xs shrink-0"
-            />
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)] flex flex-col">
+      {/* Native-style Sticky Translucent App Header */}
+      <header className="sticky top-0 z-30 glass-bar border-b border-[var(--border)] safe-top">
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img src="/icon.svg" alt="技師破關" className="w-8 h-8 rounded-lg shrink-0" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-base sm:text-lg font-bold tracking-tight">技師破關</h1>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
-                  {exemptShorts.length > 0
-                    ? `${activeCount} 科（${exemptShorts.join('、')}免試）`
-                    : `${activeCount} 科全考`}
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-bold tracking-tight leading-none">技師破關</h1>
+                <span className="text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)]">
+                  倒數 {countdown} 天
                 </span>
               </div>
-              <p className="text-xs text-[var(--muted)] truncate">
-                土木技師碎片備考工作站・NotebookLM × Obsidian × GoodNotes
-              </p>
+              <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-0.5">
+                <span className="inline-flex items-center gap-0.5 text-[var(--success)] font-medium">
+                  <Flame className="w-3 h-3" /> {streak}天
+                </span>
+                <span>今日 {todayCount}/{state.settings.dailyGoal}</span>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs">
-              <span className="text-[var(--muted)]">倒數</span>
-              <span className="font-bold tabular-nums text-[var(--primary)]">{countdown}</span>
-              <span className="text-[var(--muted)]">天</span>
-            </div>
-
-            <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs tabular-nums">
-              <Flame className="w-3.5 h-3.5 text-[var(--success)]" />
-              <span className="font-semibold">{streak} 天</span>
-              <span className="text-[var(--muted)]">
-                ({todayCount}/{state.settings.dailyGoal})
-              </span>
-            </div>
+          {/* Right Native Utility Actions */}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={handleCycleFontScale}
+              className="tap-scale w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--fg)] cursor-pointer"
+              title="切換字體大小（標準／大字／特大）"
+              aria-label="切換字體大小"
+            >
+              <Type className="w-4 h-4" />
+            </button>
 
             <button
               onClick={() => setShowCloudModal(true)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border text-xs font-medium cursor-pointer transition ${
+              className={`tap-scale h-9 px-2.5 rounded-xl bg-[var(--surface)] border flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
                 cloudUser
                   ? 'border-[var(--success)] text-[var(--success)]'
-                  : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]'
+                  : 'border-[var(--border)] text-[var(--muted)]'
               }`}
               title="跨裝置雲端同步"
             >
-              {cloudUser ? <Cloud className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
+              {cloudUser ? <Cloud className="w-4 h-4" /> : <CloudOff className="w-4 h-4" />}
               <span className="hidden sm:inline">{cloudUser ? '已同步' : '雲端同步'}</span>
             </button>
 
             <button
               onClick={() => setShowGuide(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-              title="快速操作指南"
+              className="tap-scale w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+              title="新手快速指南"
+              aria-label="新手快速指南"
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">指南</span>
+              <BookOpen className="w-4 h-4" />
             </button>
 
             <button
               onClick={() => setShowSettings(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-              title="個人設定"
+              className="tap-scale w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+              title="設定"
+              aria-label="設定"
             >
-              <Settings className="w-3.5 h-3.5" />
+              <Settings className="w-4 h-4" />
             </button>
           </div>
-        </header>
+        </div>
 
-        {/* Tabs */}
+        {/* Desktop / Tablet Top Tabs (hidden on iPhone portrait) */}
         <nav
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-3 border-b border-[var(--border)]"
-          aria-label="主要導覽"
+          className="hidden md:flex max-w-5xl mx-auto px-6 items-center gap-1.5 pb-2.5"
+          aria-label="桌面導覽"
         >
-          {(
-            [
-              {
-                key: 'today' as const,
-                label: '今日交錯菜單',
-                badge: openParkingCount > 0 ? `待補 ${openParkingCount}` : null,
-                badgeTone: 'warning'
-              },
-              {
-                key: 'practice' as const,
-                label: '講義盲測（雙模式）',
-                badge: String(pendingExamples),
-                badgeTone: 'neutral'
-              },
-              {
-                key: 'review' as const,
-                label: '公式 / SOP / 避雷卡',
-                badge: String(dueCount),
-                badgeTone: 'primary'
-              },
-              { key: 'convert' as const, label: '一貼全自動轉化箱', badge: null, badgeTone: 'neutral' },
-              { key: 'subjects' as const, label: '五科診斷 / 免試', badge: null, badgeTone: 'neutral' }
-            ]
-          ).map((t) => {
-            const isActive = activeTab === t.key;
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.key;
             return (
               <button
-                key={t.key}
-                onClick={() => setActiveTab(t.key)}
-                className={`whitespace-nowrap px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition flex items-center gap-1.5 cursor-pointer ${
+                key={item.key}
+                onClick={() => switchTab(item.key)}
+                className={`tap-scale whitespace-nowrap px-3.5 py-2 rounded-xl text-sm font-medium transition flex items-center gap-1.5 cursor-pointer ${
                   isActive
                     ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
                     : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--fg)]'
                 }`}
               >
-                <span>{t.label}</span>
-                {t.badge && (
+                <Icon className="w-4 h-4" />
+                <span>{item.fullLabel}</span>
+                {item.badge && (
                   <span
                     className={`text-xs px-1.5 py-0.5 rounded-full tabular-nums ${
                       isActive
                         ? 'bg-white/20 text-current'
-                        : t.badgeTone === 'warning'
+                        : item.badgeTone === 'warning'
                           ? 'bg-[var(--warning)] text-white'
-                          : t.badgeTone === 'primary'
+                          : item.badgeTone === 'primary'
                             ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
                             : 'bg-[var(--surface)] text-[var(--muted)] border border-[var(--border)]'
                     }`}
                   >
-                    {t.badge}
+                    {item.badge}
                   </span>
                 )}
               </button>
             );
           })}
         </nav>
+      </header>
 
-        {/* Main Content */}
-        <main className="pt-5">
-          {activeTab === 'today' && (
-            <TodayView
-              state={state}
-              onLaunchStep1={() => {
-                setReviewPresetType('quick_win');
-                setReviewBanner('Step 1（3 分鐘）：施工法 ＋ 工程測量搶分包');
-                setActiveTab('review');
-              }}
-              onLaunchStep2={() => {
-                setReviewPresetType('formula');
-                setReviewBanner('Step 2（5 分鐘）：必背公式/單位與解題 SOP');
-                setActiveTab('review');
-              }}
-              onLaunchStep3={(mode) => {
-                setPracticeModePreset(mode);
-                setActiveTab('practice');
-              }}
-              onResolveParking={handleResolveParking}
-              onGotoTab={(tab) => setActiveTab(tab)}
-            />
-          )}
+      {/* Main Scrollable App Content (extra bottom padding for mobile tab bar) */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 pb-28 md:pb-12">
+        {activeTab === 'today' && (
+          <TodayView
+            state={state}
+            onLaunchStep1={() => {
+              setReviewPresetType('quick_win');
+              setReviewBanner('Step 1（3 分鐘）：施工法 ＋ 工程測量搶分包');
+              switchTab('review');
+            }}
+            onLaunchStep2={() => {
+              setReviewPresetType('formula');
+              setReviewBanner('Step 2（5 分鐘）：必背公式/單位與解題 SOP');
+              switchTab('review');
+            }}
+            onLaunchStep3={(mode) => {
+              setPracticeModePreset(mode);
+              switchTab('practice');
+            }}
+            onResolveParking={handleResolveParking}
+            onGotoTab={(tab) => switchTab(tab)}
+            onOpenGuide={() => setShowGuide(true)}
+          />
+        )}
 
-          {activeTab === 'practice' && (
-            <PracticeView
-              state={state}
-              initialMode={practiceModePreset}
-              onRateExample={handleRateExample}
-              onOpenStopLoss={(subjectId, source, afterCb) =>
-                setStopLossModal({ open: true, subjectId, source, afterCb })
-              }
-              onGotoConvert={() => setActiveTab('convert')}
-            />
-          )}
+        {activeTab === 'practice' && (
+          <PracticeView
+            state={state}
+            initialMode={practiceModePreset}
+            onRateExample={handleRateExample}
+            onOpenStopLoss={(subjectId, source, afterCb) =>
+              setStopLossModal({ open: true, subjectId, source, afterCb })
+            }
+            onGotoConvert={() => switchTab('convert')}
+          />
+        )}
 
-          {activeTab === 'review' && (
-            <ReviewView
-              state={state}
-              presetFilterType={reviewPresetType}
-              presetBanner={reviewBanner}
-              onClearBanner={() => {
-                setReviewBanner(null);
-                setReviewPresetType('all');
-              }}
-              onRateCard={handleRateCard}
-              onAddManualCard={handleAddManualCard}
-              onDeleteCard={handleDeleteCard}
-              onOpenStopLoss={(subjectId, source, afterCb) =>
-                setStopLossModal({ open: true, subjectId, source, afterCb })
-              }
-              onNotify={showNotice}
-            />
-          )}
+        {activeTab === 'review' && (
+          <ReviewView
+            state={state}
+            presetFilterType={reviewPresetType}
+            presetBanner={reviewBanner}
+            onClearBanner={() => {
+              setReviewBanner(null);
+              setReviewPresetType('all');
+            }}
+            onRateCard={handleRateCard}
+            onAddManualCard={handleAddManualCard}
+            onDeleteCard={handleDeleteCard}
+            onOpenStopLoss={(subjectId, source, afterCb) =>
+              setStopLossModal({ open: true, subjectId, source, afterCb })
+            }
+            onNotify={showNotice}
+          />
+        )}
 
-          {activeTab === 'convert' && (
-            <ConvertView
-              settings={state.settings}
-              onImportAssets={handleImportAssets}
-              onOpenSettings={() => setShowSettings(true)}
-              onNotify={showNotice}
-            />
-          )}
+        {activeTab === 'convert' && (
+          <ConvertView
+            settings={state.settings}
+            onImportAssets={handleImportAssets}
+            onOpenSettings={() => setShowSettings(true)}
+            onNotify={showNotice}
+          />
+        )}
 
-          {activeTab === 'subjects' && (
-            <SubjectsView
-              state={state}
-              onUpdateScore={(subjectId, score) =>
-                updateState((prev) => ({
-                  ...prev,
-                  scores: { ...prev.scores, [subjectId]: score }
-                }))
-              }
-              onToggleExempt={(subjectId, exempt) =>
-                updateState((prev) => ({
-                  ...prev,
-                  exemptSubjects: { ...prev.exemptSubjects, [subjectId]: exempt }
-                }))
-              }
-              onCycleMastery={(key) =>
-                updateState((prev) => ({
-                  ...prev,
-                  chapterMastery: {
-                    ...prev.chapterMastery,
-                    [key]: (((prev.chapterMastery[key] || 0) + 1) % 3) as MasteryLevel
-                  }
-                }))
-              }
-            />
-          )}
-        </main>
-      </div>
+        {activeTab === 'subjects' && (
+          <SubjectsView
+            state={state}
+            onUpdateScore={(subjectId, score) =>
+              updateState((prev) => ({
+                ...prev,
+                scores: { ...prev.scores, [subjectId]: score }
+              }))
+            }
+            onToggleExempt={(subjectId, exempt) =>
+              updateState((prev) => ({
+                ...prev,
+                exemptSubjects: { ...prev.exemptSubjects, [subjectId]: exempt }
+              }))
+            }
+            onCycleMastery={(key) =>
+              updateState((prev) => ({
+                ...prev,
+                chapterMastery: {
+                  ...prev.chapterMastery,
+                  [key]: (((prev.chapterMastery[key] || 0) + 1) % 3) as MasteryLevel
+                }
+              }))
+            }
+          />
+        )}
+      </main>
 
-      {/* Toast */}
+      {/* Native iOS Bottom Tab Bar (Mobile Only) */}
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 glass-bar border-t border-[var(--border)] safe-bottom"
+        aria-label="行動底部導覽"
+      >
+        <div className="grid grid-cols-5 h-15 px-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                onClick={() => switchTab(item.key)}
+                className={`tap-scale relative flex flex-col items-center justify-center gap-0.5 rounded-xl cursor-pointer ${
+                  isActive ? 'text-[var(--primary)] font-semibold' : 'text-[var(--muted)]'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="w-5 h-5" />
+                  {item.badge && (
+                    <span
+                      className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center tabular-nums ${
+                        item.badgeTone === 'warning'
+                          ? 'bg-[var(--warning)] text-white'
+                          : item.badgeTone === 'primary'
+                            ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                            : 'bg-[var(--surface)] text-[var(--fg)] border border-[var(--border)]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] leading-none">{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Toast (positioned above bottom tab bar on mobile) */}
       {toast && (
-        <div className="fixed bottom-5 right-4 left-4 sm:left-auto z-50 px-4 py-2.5 rounded-xl bg-[var(--fg)] text-[var(--bg)] text-xs font-medium shadow-lg text-center sm:text-left">
+        <div className="fixed bottom-20 md:bottom-5 right-4 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl bg-[var(--fg)] text-[var(--bg)] text-sm font-medium shadow-lg text-center sm:text-left">
           {toast}
         </div>
       )}
@@ -618,11 +702,6 @@ export default function App() {
       />
 
       <GuideModal open={showGuide} onClose={() => setShowGuide(false)} />
-
-      {/* Subtle footer helper */}
-      <footer className="sr-only">
-        <SlidersHorizontal />
-      </footer>
     </div>
   );
 }
