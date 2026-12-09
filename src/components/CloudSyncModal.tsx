@@ -12,6 +12,7 @@ interface CloudSyncModalProps {
   open: boolean;
   user: User | null;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  syncError: string | null;
   lastSyncedAt: string | null;
   onClose: () => void;
   onAuthChanged: () => Promise<void>;
@@ -23,6 +24,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   open,
   user,
   syncStatus,
+  syncError,
   lastSyncedAt,
   onClose,
   onAuthChanged,
@@ -174,6 +176,11 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 </strong>
                 {lastSyncedAt && `（${new Date(lastSyncedAt).toLocaleTimeString()}）`}
               </div>
+              {syncStatus === 'error' && syncError && (
+                <div className="text-xs font-mono text-[var(--error)] pt-1 break-all">
+                  詳細原因：{syncError}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">

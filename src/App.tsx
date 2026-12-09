@@ -76,6 +76,7 @@ export default function App() {
 
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
   const suppressNextPushRef = useRef<boolean>(false);
@@ -114,9 +115,11 @@ export default function App() {
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(async () => {
       setSyncStatus('syncing');
+      setSyncError(null);
       const res = await pushCloudState(cloudUser.id, state);
       if (res.error) {
         setSyncStatus('error');
+        setSyncError(res.error);
       } else {
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
@@ -131,9 +134,11 @@ export default function App() {
   const performSyncWithUser = useCallback(
     async (user: User, localSnapshot: WorkbenchState) => {
       setSyncStatus('syncing');
+      setSyncError(null);
       const pulled = await pullCloudState(user.id);
       if (pulled.error) {
         setSyncStatus('error');
+        setSyncError(pulled.error);
         return;
       }
       if (pulled.state && pulled.updatedAt) {
@@ -152,6 +157,7 @@ export default function App() {
       const pushed = await pushCloudState(user.id, localSnapshot);
       if (pushed.error) {
         setSyncStatus('error');
+        setSyncError(pushed.error);
       } else {
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
@@ -681,6 +687,7 @@ export default function App() {
         open={showCloudModal}
         user={cloudUser}
         syncStatus={syncStatus}
+        syncError={syncError}
         lastSyncedAt={lastSyncedAt}
         onClose={() => setShowCloudModal(false)}
         onAuthChanged={refreshCloudAuth}
