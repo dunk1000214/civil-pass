@@ -423,27 +423,36 @@ export default function App() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)] flex flex-col">
       {/* Native-style Sticky Translucent App Header */}
       <header className="sticky top-0 z-30 glass-bar border-b border-[var(--border)] safe-top">
-        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img src="/icon.svg" alt="技師破關" className="w-8 h-8 rounded-lg shrink-0" />
+            <img src="/icon.svg" alt="技師破關" className="w-9 h-9 rounded-xl shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight leading-none">技師破關</h1>
-                <span className="text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)]">
+                <h1 className="text-base font-bold tracking-tight leading-tight whitespace-nowrap">
+                  技師破關
+                </h1>
+                <span className="hidden sm:inline-flex text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)] whitespace-nowrap">
                   倒數 {countdown} 天
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-0.5">
-                <span className="inline-flex items-center gap-0.5 text-[var(--success)] font-medium">
+              <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-0.5 whitespace-nowrap">
+                <span className="sm:hidden font-semibold text-[var(--primary)] tabular-nums">
+                  倒數 {countdown} 天
+                </span>
+                <span className="sm:hidden opacity-40">·</span>
+                <span className="inline-flex items-center gap-0.5 text-[var(--success)] font-medium tabular-nums">
                   <Flame className="w-3 h-3" /> {streak}天
                 </span>
-                <span>今日 {todayCount}/{state.settings.dailyGoal}</span>
+                <span className="hidden sm:inline opacity-40">·</span>
+                <span className="hidden sm:inline tabular-nums">
+                  今日 {todayCount}/{state.settings.dailyGoal}
+                </span>
               </div>
             </div>
           </div>
 
           {/* Right Native Utility Actions */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={handleCycleFontScale}
               className="tap-scale w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--fg)] cursor-pointer"
@@ -455,7 +464,7 @@ export default function App() {
 
             <button
               onClick={() => setShowCloudModal(true)}
-              className={`tap-scale h-9 px-2.5 rounded-xl bg-[var(--surface)] border flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
+              className={`tap-scale h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-[var(--surface)] border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer ${
                 cloudUser
                   ? 'border-[var(--success)] text-[var(--success)]'
                   : 'border-[var(--border)] text-[var(--muted)]'
@@ -548,7 +557,6 @@ export default function App() {
             }}
             onResolveParking={handleResolveParking}
             onGotoTab={(tab) => switchTab(tab)}
-            onOpenGuide={() => setShowGuide(true)}
           />
         )}
 

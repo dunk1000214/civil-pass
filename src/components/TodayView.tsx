@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ArrowRight,
-  BookOpen,
   Calculator,
   CheckCircle2,
   HelpCircle,
@@ -19,7 +18,6 @@ interface TodayViewProps {
   onLaunchStep3: (mode: PracticeMode) => void;
   onResolveParking: (id: string) => void;
   onGotoTab: (tab: 'subjects' | 'convert') => void;
-  onOpenGuide: () => void;
 }
 
 export const TodayView: React.FC<TodayViewProps> = ({
@@ -28,8 +26,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onLaunchStep2,
   onLaunchStep3,
   onResolveParking,
-  onGotoTab,
-  onOpenGuide
+  onGotoTab
 }) => {
   const today = todayISO();
   const todayCount = state.activityLog[today] || 0;
@@ -59,25 +56,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* First-time Day-1 Quick Entry Banner (shows softly when todayCount === 0) */}
-      {todayCount === 0 && (
-        <button
-          onClick={onOpenGuide}
-          className="tap-scale w-full p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-between gap-3 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[var(--surface)] flex items-center justify-center shrink-0 text-[var(--primary)]">
-              <BookOpen className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold">第一次打開？點我看「4 步驟上手路線」</div>
-              <div className="text-xs text-[var(--muted)]">字太小可點右上角「A」直接放大字體</div>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-[var(--muted)] shrink-0" />
-        </button>
-      )}
-
       {/* Daily Anti-Burnout 3-Step Interleaved Menu */}
       <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
