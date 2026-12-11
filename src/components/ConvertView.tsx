@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BookMarked,
   Calculator,
@@ -7,13 +7,11 @@ import {
   Download,
   ExternalLink,
   FileCode2,
-  Sparkles,
   Wand2
 } from 'lucide-react';
 import {
   ESSAY_NOTEBOOKLM_PROMPT,
-  MASTER_NOTEBOOKLM_PROMPT,
-  SAMPLE_CH8_RAW_NOTE
+  MASTER_NOTEBOOKLM_PROMPT
 } from '../data/masterPrompt';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { downloadMarkdownFile, triggerObsidianWrite } from '../lib/obsidian';
@@ -37,7 +35,6 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
   const [subjectOverride, setSubjectOverride] = useState<SubjectId | 'auto'>('auto');
   const [outTab, setOutTab] = useState<'assets' | 'obsidian'>('assets');
   const [copiedWhich, setCopiedWhich] = useState<'calc' | 'essay' | null>(null);
-  const [tagAsQuickWin, setTagAsQuickWin] = useState<boolean>(false);
 
   const parsed = useMemo(
     () =>
@@ -49,13 +46,10 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
   );
 
   const detectedSub = getSubjectById(parsed.subjectId);
+  const isQuickWinSubject =
+    parsed.subjectId === 'construction' || parsed.subjectId === 'surveying';
   const totalCards =
     parsed.formulaCards.length + parsed.sopCards.length + parsed.trapCards.length;
-
-  // Auto-check "Add to Step 1 3-min quick-win pack" whenever Construction or Surveying is detected
-  useEffect(() => {
-    setTagAsQuickWin(parsed.subjectId === 'construction' || parsed.subjectId === 'surveying');
-  }, [parsed.subjectId]);
 
   const handleCopyPrompt = (kind: 'calc' | 'essay') => {
     const promptText = kind === 'calc' ? MASTER_NOTEBOOKLM_PROMPT : ESSAY_NOTEBOOKLM_PROMPT;
@@ -75,7 +69,7 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
       onNotify('尚未偵測到可拆解的 ## 題型／考點段落，請確認貼上的格式');
       return;
     }
-    const cards = materializeCards(parsed, 'nlm', tagAsQuickWin);
+    const cards = materializeCards(parsed, 'nlm', isQuickWinSubject);
     onImportAssets(cards, parsed.examples);
     setRawText('');
   };
@@ -106,45 +100,33 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
         <div>
           <h2 className="text-base font-bold">NotebookLM 一貼全自動轉化箱</h2>
           <p className="text-sm text-[var(--muted)] mt-1">
-            依科目點一顆提示詞丟給 NotebookLM → 原文貼下方 → 一鍵同時「入庫卡片與盲測題」＋「直接寫入 Obsidian」。
+            依科目複製提示詞丟給 NotebookLM → 原文貼下方 → 一鍵同時「入庫卡片與盲測題」＋「直接寫入 Obsidian」。
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
             onClick={() => handleCopyPrompt('calc')}
-            className="tap-scale min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-sm font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+            className="tap-scale min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             {copiedWhich === 'calc' ? (
               <Check className="w-4 h-4 text-[var(--success)]" />
             ) : (
               <Calculator className="w-4 h-4 text-[var(--primary)]" />
             )}
-            <span>計算科提示詞</span>
+            <span>複製：計算科提示詞（結分/結設/大地/測量計算）</span>
           </button>
 
           <button
             onClick={() => handleCopyPrompt('essay')}
-            className="tap-scale min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-sm font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+            className="tap-scale min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             {copiedWhich === 'essay' ? (
               <Check className="w-4 h-4 text-[var(--success)]" />
             ) : (
               <BookMarked className="w-4 h-4 text-[var(--success)]" />
             )}
-            <span>施工／申論提示詞</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setRawText(SAMPLE_CH8_RAW_NOTE);
-              setSubjectOverride('auto');
-              onNotify('已載入《材力 CH8》示範原文，下方已自動完成拆解！');
-            }}
-            className="tap-scale min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>載入 CH8 示範測試</span>
+            <span>複製：施工／申論提示詞（施工法/地質/測量觀念）</span>
           </button>
         </div>
       </section>
@@ -236,17 +218,20 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={tagAsQuickWin}
-                  onChange={(e) => setTagAsQuickWin(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--primary)]"
-                />
-                <span>
-                  納入首頁 <strong>Step 1 每日 3 分鐘搶分包</strong>（施工法／測量推薦勾選）
-                </span>
-              </label>
+              <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--muted)]">
+                {isQuickWinSubject ? (
+                  <span>
+                    自動歸類：偵測為 <strong className="text-[var(--fg)]">{detectedSub.name}</strong>，入庫後將自動納入首頁{' '}
+                    <strong className="text-[var(--primary)]">Step 1 每日 3 分鐘搶分包</strong>
+                    {parsed.examples.length > 0 ? '與講義盲測池' : ''}。
+                  </span>
+                ) : (
+                  <span>
+                    自動歸類：偵測為 <strong className="text-[var(--fg)]">{detectedSub.name}</strong>，入庫後將自動排入首頁{' '}
+                    <strong className="text-[var(--primary)]">Step 2 公式/SOP 複習</strong>與講義盲測池。
+                  </span>
+                )}
+              </div>
 
               <button
                 onClick={handleCommitImport}

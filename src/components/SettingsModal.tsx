@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Moon, Sun, Type, Upload, X } from 'lucide-react';
+import { Download, Moon, Sun, Upload, X } from 'lucide-react';
 import { todayISO } from '../lib/date';
-import { FontScale, UserSettings, WorkbenchState } from '../types';
+import { UserSettings, WorkbenchState } from '../types';
 
 interface SettingsModalProps {
   open: boolean;
@@ -27,7 +27,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [obsidianVault, setObsidianVault] = useState(state.settings.obsidianVault);
   const [obsidianFolder, setObsidianFolder] = useState(state.settings.obsidianFolder);
   const [theme, setTheme] = useState<'light' | 'dark'>(state.settings.theme);
-  const [fontScale, setFontScale] = useState<FontScale>(state.settings.fontScale || 'normal');
 
   if (!open) return null;
 
@@ -52,35 +51,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="space-y-3.5">
-          {/* Font Scale Switch */}
-          <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2">
-            <div className="flex items-center gap-1.5 text-sm font-medium">
-              <Type className="w-4 h-4 text-[var(--primary)]" /> 手機閱讀字體大小
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'normal' as const, label: '標準' },
-                  { id: 'large' as const, label: '偏大（推薦）' },
-                  { id: 'xlarge' as const, label: '特大護眼' }
-                ]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setFontScale(opt.id)}
-                  className={`py-2 rounded-lg text-sm font-medium cursor-pointer ${
-                    fontScale === opt.id
-                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                      : 'bg-[var(--card)] text-[var(--muted)] border border-[var(--border)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Theme Switch */}
           <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
             <span className="text-sm font-medium">深夜護眼主題</span>
@@ -225,7 +195,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 obsidianVault: obsidianVault.trim(),
                 obsidianFolder: obsidianFolder.trim(),
                 theme,
-                fontScale
+                fontScale: 'normal'
               });
               onClose();
             }}

@@ -9,8 +9,7 @@ import {
   Flame,
   Layers,
   Settings,
-  Sparkles,
-  Type
+  Sparkles
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 import { CloudSyncModal } from './components/CloudSyncModal';
@@ -37,7 +36,6 @@ import {
   BlindExample,
   CardType,
   ExampleStatus,
-  FontScale,
   MasteryLevel,
   PracticeMode,
   StudyCard,
@@ -47,13 +45,6 @@ import {
 } from './types';
 
 type TabKey = 'today' | 'practice' | 'review' | 'convert' | 'subjects';
-
-const FONT_SCALE_ORDER: FontScale[] = ['normal', 'large', 'xlarge'];
-const FONT_SCALE_LABELS: Record<FontScale, string> = {
-  normal: '標準字體',
-  large: '大字體',
-  xlarge: '特大字體'
-};
 
 export default function App() {
   const [state, setState] = useState<WorkbenchState>(() => loadLocalState());
@@ -91,16 +82,13 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // Apply theme & fontScale classes to <html>
+  // Apply light/dark theme class to <html>
   useEffect(() => {
     const root = document.documentElement;
     if (state.settings.theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
-
     root.classList.remove('font-large', 'font-xlarge');
-    if (state.settings.fontScale === 'large') root.classList.add('font-large');
-    if (state.settings.fontScale === 'xlarge') root.classList.add('font-xlarge');
-  }, [state.settings.theme, state.settings.fontScale]);
+  }, [state.settings.theme]);
 
   // Persist locally & debounced push to Supabase
   useEffect(() => {
@@ -190,16 +178,6 @@ export default function App() {
   const switchTab = (tab: TabKey) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  };
-
-  const handleCycleFontScale = () => {
-    const cur = state.settings.fontScale || 'normal';
-    const next = FONT_SCALE_ORDER[(FONT_SCALE_ORDER.indexOf(cur) + 1) % FONT_SCALE_ORDER.length];
-    updateState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, fontScale: next }
-    }));
-    showNotice(`已切換為「${FONT_SCALE_LABELS[next]}」`);
   };
 
   const handleRateCard = (cardId: string, quality: 1 | 2 | 3 | 4) => {
@@ -460,24 +438,20 @@ export default function App() {
           <div className="flex items-center gap-2.5 min-w-0">
             <img src="/icon.svg" alt="技師破關" className="w-9 h-9 rounded-xl shrink-0" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <h1 className="text-base font-bold tracking-tight leading-tight whitespace-nowrap">
                   技師破關
                 </h1>
-                <span className="hidden sm:inline-flex text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)] whitespace-nowrap">
+                <span className="inline-flex text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)] whitespace-nowrap">
                   倒數 {countdown} 天
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs text-[var(--muted)] mt-0.5 whitespace-nowrap">
-                <span className="sm:hidden font-semibold text-[var(--primary)] tabular-nums">
-                  倒數 {countdown} 天
-                </span>
-                <span className="sm:hidden opacity-40">·</span>
                 <span className="inline-flex items-center gap-0.5 text-[var(--success)] font-medium tabular-nums">
                   <Flame className="w-3 h-3" /> {streak}天
                 </span>
-                <span className="hidden sm:inline opacity-40">·</span>
-                <span className="hidden sm:inline tabular-nums">
+                <span className="opacity-40">·</span>
+                <span className="tabular-nums">
                   今日 {todayCount}/{state.settings.dailyGoal}
                 </span>
               </div>
@@ -486,15 +460,6 @@ export default function App() {
 
           {/* Right Native Utility Actions */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={handleCycleFontScale}
-              className="tap-scale w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--fg)] cursor-pointer"
-              title="切換字體大小（標準／大字／特大）"
-              aria-label="切換字體大小"
-            >
-              <Type className="w-4 h-4" />
-            </button>
-
             <button
               onClick={() => setShowCloudModal(true)}
               className={`tap-scale h-9 w-9 sm:w-auto sm:px-2.5 rounded-xl bg-[var(--surface)] border flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer ${

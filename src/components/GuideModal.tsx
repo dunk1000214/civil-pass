@@ -26,7 +26,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({ open, onClose }) => {
           <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
             <div className="font-bold text-[var(--primary)]">第 1 步：先花 1 分鐘設定好自己</div>
             <p className="text-[var(--muted)]">
-              點底部「5科」把去年真實分數填進去（確認營管已勾免試）；若要三裝置同步，點右上角雲朵登入你的 Supabase 帳號；字太小可點右上角 <strong>A</strong> 直接放大字體！
+              點底部「5科」把去年真實分數填進去（確認營管已勾免試）；點右上角雲朵登入你的 Supabase 帳號，三台裝置進度就會自動互通！
             </p>
           </div>
 
