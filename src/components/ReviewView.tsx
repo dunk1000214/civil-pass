@@ -23,6 +23,7 @@ interface ReviewViewProps {
   onRateCard: (cardId: string, quality: 1 | 2 | 3 | 4) => void;
   onAddManualCard: (card: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>) => void;
   onDeleteCard: (cardId: string) => void;
+  onDeleteCardsBatch: (ids: string[]) => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCb?: () => void) => void;
   onNotify: (msg: string) => void;
 }
@@ -35,6 +36,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   onRateCard,
   onAddManualCard,
   onDeleteCard,
+  onDeleteCardsBatch,
   onOpenStopLoss,
   onNotify
 }) => {
@@ -399,18 +401,36 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-[var(--fg)]"
               />
             </div>
-            <button
-              onClick={() => {
-                downloadMarkdownFile(
-                  `技師破關卡片備份_${today}.md`,
-                  exportCardsToObsidianMd(browseList)
-                );
-                onNotify('已匯出卡片為 Obsidian .md 檔！');
-              }}
-              className="tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm font-medium cursor-pointer"
-            >
-              <Download className="w-4 h-4" /> 匯出 .md
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  downloadMarkdownFile(
+                    `技師破關卡片備份_${today}.md`,
+                    exportCardsToObsidianMd(browseList)
+                  );
+                  onNotify('已匯出卡片為 Obsidian .md 檔！');
+                }}
+                className="tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm font-medium cursor-pointer"
+              >
+                <Download className="w-4 h-4" /> 匯出 .md
+              </button>
+              {browseList.length > 0 && (
+                <button
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `確定要刪除目前篩選顯示的 ${browseList.length} 張卡片嗎？此操作無法復原。`
+                      )
+                    ) {
+                      onDeleteCardsBatch(browseList.map((c) => c.id));
+                    }
+                  }}
+                  className="tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--error)] text-sm font-medium text-[var(--error)] cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" /> 清空此篩選 ({browseList.length})
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

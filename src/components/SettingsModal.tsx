@@ -9,6 +9,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onSaveSettings: (next: UserSettings) => void;
   onImportJson: (raw: string) => void;
+  onClearAllContent: () => void;
   onResetDemo: () => void;
 }
 
@@ -18,6 +19,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onSaveSettings,
   onImportJson,
+  onClearAllContent,
   onResetDemo
 }) => {
   const [examDate, setExamDate] = useState(state.settings.examDate);
@@ -183,19 +185,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('確定要重置為初始預設資料嗎？建議先下載 JSON 備份。')) {
-                onResetDemo();
-                onClose();
-              }
-            }}
-            className="text-sm text-[var(--error)] hover:underline cursor-pointer"
-          >
-            重置預設資料
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    '確定要清空「全部閃卡與盲測題庫」從零開始嗎？（你的個人設定、免試與五科分數會保留）'
+                  )
+                ) {
+                  onClearAllContent();
+                  onClose();
+                }
+              }}
+              className="text-xs font-medium text-[var(--error)] hover:underline cursor-pointer"
+            >
+              清空全部題庫
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('確定要重置為初始預設資料嗎？建議先下載 JSON 備份。')) {
+                  onResetDemo();
+                  onClose();
+                }
+              }}
+              className="text-xs text-[var(--muted)] hover:underline cursor-pointer"
+            >
+              恢復預設示範
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {

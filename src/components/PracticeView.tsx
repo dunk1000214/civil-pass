@@ -8,6 +8,7 @@ import {
   Play,
   RotateCcw,
   Shuffle,
+  Trash2,
   Unlock,
   Zap
 } from 'lucide-react';
@@ -20,6 +21,8 @@ interface PracticeViewProps {
   state: WorkbenchState;
   initialMode: PracticeMode;
   onRateExample: (exampleId: string, status: ExampleStatus, mode: PracticeMode) => void;
+  onDeleteExample: (exampleId: string) => void;
+  onDeleteExamplesBatch: (ids: string[]) => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCallback?: () => void) => void;
   onGotoConvert: () => void;
 }
@@ -28,6 +31,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   state,
   initialMode,
   onRateExample,
+  onDeleteExample,
+  onDeleteExamplesBatch,
   onOpenStopLoss,
   onGotoConvert
 }) => {
@@ -366,8 +371,26 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
           {/* Side Pool List */}
           <div className="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold">講義盲測題庫 ({pool.length} 題)</h3>
+              {pool.length > 0 && (
+                <button
+                  onClick={() => {
+                    const scopeName =
+                      subjectFilter === 'all' ? '目前顯示的全部' : getSubjectById(subjectFilter).name;
+                    if (
+                      window.confirm(`確定要刪除「${scopeName}」的 ${pool.length} 題盲測例題嗎？此操作無法復原。`)
+                    ) {
+                      onDeleteExamplesBatch(pool.map((x) => x.id));
+                      setActiveId(null);
+                      setHintLevel(0);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-xs text-[var(--error)] hover:underline cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> 清空此篩選
+                </button>
+              )}
             </div>
             <div className="space-y-1.5 max-h-[420px] lg:max-h-[540px] overflow-y-auto pr-1">
               {pool.map((ex) => {
@@ -381,32 +404,52 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         ? 'var(--warning)'
                         : 'var(--muted)';
                 return (
-                  <button
+                  <div
                     key={ex.id}
-                    onClick={() => {
-                      setActiveId(ex.id);
-                      setHintLevel(0);
-                    }}
-                    className={`tap-scale w-full text-left p-3 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`w-full rounded-xl border transition flex items-center justify-between gap-1.5 pr-2 ${
                       isSel
                         ? 'bg-[var(--surface)] border-[var(--primary)]'
                         : 'bg-[var(--bg)] border-[var(--border-subtle)]'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">
-                        {ex.exampleLabel}{' '}
-                        <span className="text-xs font-normal text-[var(--muted)]">{ex.pageRef}</span>
+                    <button
+                      onClick={() => {
+                        setActiveId(ex.id);
+                        setHintLevel(0);
+                      }}
+                      className="tap-scale flex-1 min-w-0 text-left p-3 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold truncate">
+                          {ex.exampleLabel}{' '}
+                          <span className="text-xs font-normal text-[var(--muted)]">{ex.pageRef}</span>
+                        </div>
+                        <div className="text-xs text-[var(--muted)] truncate">
+                          {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}
+                        </div>
                       </div>
-                      <div className="text-xs text-[var(--muted)] truncate">
-                        {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}
-                      </div>
-                    </div>
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: dotColor }}
-                    />
-                  </button>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: dotColor }}
+                      />
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (window.confirm(`確定刪除「${ex.exampleLabel} (${ex.pageRef})」嗎？`)) {
+                          onDeleteExample(ex.id);
+                          if (ex.id === activeEx.id) {
+                            setActiveId(null);
+                            setHintLevel(0);
+                          }
+                        }
+                      }}
+                      className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--error)] hover:bg-[var(--card)] transition shrink-0 cursor-pointer"
+                      title="刪除此題"
+                      aria-label="刪除此題"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 );
               })}
             </div>

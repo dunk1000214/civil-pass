@@ -317,6 +317,39 @@ export default function App() {
     showNotice('已刪除卡片');
   };
 
+  const handleDeleteCardsBatch = (ids: string[]) => {
+    const idSet = new Set(ids);
+    updateState((prev) => ({ ...prev, cards: prev.cards.filter((c) => !idSet.has(c.id)) }));
+    showNotice(`已批次刪除 ${ids.length} 張卡片`);
+  };
+
+  const handleDeleteExample = (exampleId: string) => {
+    updateState((prev) => ({
+      ...prev,
+      examples: prev.examples.filter((ex) => ex.id !== exampleId)
+    }));
+    showNotice('已刪除該盲測例題');
+  };
+
+  const handleDeleteExamplesBatch = (ids: string[]) => {
+    const idSet = new Set(ids);
+    updateState((prev) => ({
+      ...prev,
+      examples: prev.examples.filter((ex) => !idSet.has(ex.id))
+    }));
+    showNotice(`已批次刪除 ${ids.length} 題盲測例題`);
+  };
+
+  const handleClearAllContent = () => {
+    updateState((prev) => ({
+      ...prev,
+      cards: [],
+      examples: [],
+      conceptParkingLot: []
+    }));
+    showNotice('已清空全部閃卡與盲測題庫，現在可以開始匯入你自己的講義！');
+  };
+
   const handleConfirmStopLoss = (note: string) => {
     const item = {
       id: `pk_${Date.now()}`,
@@ -565,6 +598,8 @@ export default function App() {
             state={state}
             initialMode={practiceModePreset}
             onRateExample={handleRateExample}
+            onDeleteExample={handleDeleteExample}
+            onDeleteExamplesBatch={handleDeleteExamplesBatch}
             onOpenStopLoss={(subjectId, source, afterCb) =>
               setStopLossModal({ open: true, subjectId, source, afterCb })
             }
@@ -584,6 +619,7 @@ export default function App() {
             onRateCard={handleRateCard}
             onAddManualCard={handleAddManualCard}
             onDeleteCard={handleDeleteCard}
+            onDeleteCardsBatch={handleDeleteCardsBatch}
             onOpenStopLoss={(subjectId, source, afterCb) =>
               setStopLossModal({ open: true, subjectId, source, afterCb })
             }
@@ -685,6 +721,7 @@ export default function App() {
           showNotice('設定已儲存！');
         }}
         onImportJson={handleImportJson}
+        onClearAllContent={handleClearAllContent}
         onResetDemo={() => {
           setState(createInitialState());
           showNotice('已重置為初始預設資料');
