@@ -13,7 +13,8 @@ export default defineConfig({
       manifest: {
         name: '技師破關｜土木技師碎片備考工作站',
         short_name: '技師破關',
-        description: '台灣土木技師備考 PWA：NotebookLM 一貼全自動拆卡、Obsidian 一鍵寫入、GoodNotes 雙模式盲測與跨裝置雲端同步。',
+        description:
+          '台灣土木技師備考 PWA：NotebookLM 一貼全自動拆卡、Obsidian 一鍵寫入、GoodNotes 雙模式盲測與跨裝置雲端同步。',
         theme_color: '#1e3a5f',
         background_color: '#f8fafc',
         display: 'standalone',
@@ -39,6 +40,9 @@ export default defineConfig({
         ]
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}']
       }
     })
