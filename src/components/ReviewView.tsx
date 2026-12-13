@@ -24,6 +24,7 @@ interface ReviewViewProps {
   onClearBanner: () => void;
   onRateCard: (cardId: string, quality: 1 | 2 | 3 | 4) => void;
   onAddManualCard: (card: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>) => void;
+  onChangeCardsSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onDeleteCard: (cardId: string) => void;
   onDeleteCardsBatch: (ids: string[]) => void;
   onSyncStarterPack: () => void;
@@ -38,6 +39,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   onClearBanner,
   onRateCard,
   onAddManualCard,
+  onChangeCardsSubject,
   onDeleteCard,
   onDeleteCardsBatch,
   onSyncStarterPack,
@@ -53,6 +55,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [flipped, setFlipped] = useState<boolean>(false);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchTargetSubject, setBatchTargetSubject] = useState<SubjectId>('struct_design');
 
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [draftSubject, setDraftSubject] = useState<SubjectId>('struct_design');
@@ -287,12 +290,24 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             <div className="px-4 sm:px-6 py-3 bg-[var(--surface)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: getSubjectById(currentCard.subjectId).accentHex }}
                 />
-                <span className="text-sm font-bold">
-                  {getSubjectById(currentCard.subjectId).name}
-                </span>
+                <select
+                  value={currentCard.subjectId}
+                  onChange={(e) =>
+                    onChangeCardsSubject([currentCard.id], e.target.value as SubjectId)
+                  }
+                  aria-label="修改此卡片科目"
+                  title="點擊可直接修改此卡片的科目分類"
+                  className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-sm font-bold text-[var(--fg)] cursor-pointer"
+                >
+                  {SUBJECTS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">
                   {CARD_TYPE_META[currentCard.type]?.label || currentCard.type}
                 </span>
@@ -438,7 +453,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                       : 'bg-[var(--card)] border-[var(--border)] text-[var(--fg)]'
                   }`}
                 >
-                  <CheckSquare className="w-4 h-4" /> {selectMode ? '取消多選' : '批次刪除'}
+                  <CheckSquare className="w-4 h-4" /> {selectMode ? '取消多選' : '批次改科 / 刪除'}
                 </button>
               )}
             </div>
@@ -446,7 +461,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
 
           {/* Multi-Select Batch Action Bar */}
           {selectMode && browseList.length > 0 && (
-            <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+            <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <button
                   onClick={() => {
@@ -462,24 +477,53 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 </button>
                 <span className="text-xs text-[var(--muted)]">已勾選 {selectedIds.size} 張</span>
               </div>
-              <button
-                disabled={selectedIds.size === 0}
-                onClick={() => {
-                  const ids = Array.from(selectedIds);
-                  if (
-                    window.confirm(
-                      `確定要永久刪除已勾選的 ${ids.length} 張卡片嗎？此操作無法復原。`
-                    )
-                  ) {
-                    onDeleteCardsBatch(ids);
-                    setSelectedIds(new Set());
-                    setSelectMode(false);
-                  }
-                }}
-                className="tap-scale inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--error)] text-white text-sm font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" /> 刪除已選 ({selectedIds.size})
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={batchTargetSubject}
+                    onChange={(e) => setBatchTargetSubject(e.target.value as SubjectId)}
+                    className="px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--fg)]"
+                  >
+                    {SUBJECTS.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        移至：{s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={selectedIds.size === 0}
+                    onClick={() => {
+                      const ids = Array.from(selectedIds);
+                      onChangeCardsSubject(ids, batchTargetSubject);
+                      setSelectedIds(new Set());
+                      setSelectMode(false);
+                    }}
+                    className="tap-scale px-3.5 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    批次改科 ({selectedIds.size})
+                  </button>
+                </div>
+
+                <button
+                  disabled={selectedIds.size === 0}
+                  onClick={() => {
+                    const ids = Array.from(selectedIds);
+                    if (
+                      window.confirm(
+                        `確定要永久刪除已勾選的 ${ids.length} 張卡片嗎？此操作無法復原。`
+                      )
+                    ) {
+                      onDeleteCardsBatch(ids);
+                      setSelectedIds(new Set());
+                      setSelectMode(false);
+                    }
+                  }}
+                  className="tap-scale inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--error)] text-white text-sm font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" /> 刪除 ({selectedIds.size})
+                </button>
+              </div>
             </div>
           )}
 
@@ -503,7 +547,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                     selectMode ? 'cursor-pointer' : ''
                   } ${
                     selectMode && isChecked
-                      ? 'border-[var(--error)] ring-1 ring-[var(--error)]'
+                      ? 'border-[var(--primary)] ring-1 ring-[var(--primary)]'
                       : 'border-[var(--border)]'
                   }`}
                 >
@@ -513,17 +557,35 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                         {selectMode && (
                           <span className="text-[var(--primary)] mr-0.5">
                             {isChecked ? (
-                              <CheckSquare className="w-4 h-4 text-[var(--error)]" />
+                              <CheckSquare className="w-4 h-4 text-[var(--primary)]" />
                             ) : (
                               <Square className="w-4 h-4 text-[var(--muted)]" />
                             )}
                           </span>
                         )}
                         <span
-                          className="w-2.5 h-2.5 rounded-full"
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: sub.accentHex }}
                         />
-                        <span className="text-sm font-bold">{sub.name}</span>
+                        {selectMode ? (
+                          <span className="text-sm font-bold">{sub.name}</span>
+                        ) : (
+                          <select
+                            value={c.subjectId}
+                            onChange={(e) =>
+                              onChangeCardsSubject([c.id], e.target.value as SubjectId)
+                            }
+                            aria-label="修改卡片科目"
+                            title="點擊直接更換科目"
+                            className="px-2 py-0.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--fg)] cursor-pointer"
+                          >
+                            {SUBJECTS.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)]">
                           {CARD_TYPE_META[c.type]?.label}
                         </span>
@@ -532,6 +594,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                         {!c.dueDate || c.dueDate <= today ? '今日到期' : c.dueDate}
                       </span>
                     </div>
+                    {c.sourceRef && (
+                      <div className="text-xs text-[var(--muted)] truncate">{c.sourceRef}</div>
+                    )}
                     <RichContent
                       content={c.front.slice(0, 120) + (c.front.length > 120 ? '…' : '')}
                       className="text-sm"

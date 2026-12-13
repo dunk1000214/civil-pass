@@ -37,24 +37,37 @@ export function convertRawToObsidianMd(rawText: string): string {
 }
 
 export function detectSubjectFromText(text: string): SubjectId {
+  const h1Line = (text.match(/^#\s+(.+)$/m)?.[1] || '').trim();
+  const firstLines = (text || '').slice(0, 120);
+  const titleZone = `${h1Line} ${firstLines}`;
+
+  // 1. High-confidence match on chapter title / opening subject name
+  if (/鋼筋混凝土|\bRC\b|401-|鋼結構|鋼構/.test(titleZone)) return 'struct_design';
+  if (/土壤力學|土力|基礎工程|大地工程|工程地質/.test(titleZone)) return 'geotech';
+  if (/工程測量|測量學|平面測量|路線測量/.test(titleZone)) return 'surveying';
+  if (/施工法|土木施工|營建材料|施工學/.test(titleZone)) return 'construction';
+  if (/營建管理|工程管理|政府採購法/.test(titleZone)) return 'management';
+  if (/材料力學|材力|結構學|結構分析/.test(titleZone)) return 'struct_analysis';
+
+  // 2. Fallback keyword scan on first 600 chars (ordered from most specific to general)
   const sample = (text || '').slice(0, 600);
-  if (/材料力學|結構學|彎矩分配|傾角變位|撓度|影響線|虛功|矩陣位移/.test(sample)) {
-    return 'struct_analysis';
-  }
-  if (/鋼筋混凝土|RC|401-|鋼結構|鋼構|挫屈|剪力筋|箍筋|耐震/.test(sample)) {
+  if (/鋼筋混凝土|\bRC\b|401-|鋼結構|鋼構|剪力筋|箍筋|握裹|伸展長度|螺栓|銲接/.test(sample)) {
     return 'struct_design';
   }
-  if (/土壤力學|基礎工程|大地|壓密|土壓力|邊坡|承載力|三軸|流網|工程地質/.test(sample)) {
+  if (/土壤力學|基礎工程|大地|壓密|土壓力|邊坡|承載力|三軸|流網|工程地質|有效應力/.test(sample)) {
     return 'geotech';
   }
-  if (/測量|誤差傳播|導線|水準|單曲線|GNSS|平差|全站儀/.test(sample)) {
+  if (/測量|誤差傳播|導線|水準|單曲線|緩和曲線|豎曲線|GNSS|平差|全站儀|方位角/.test(sample)) {
     return 'surveying';
   }
-  if (/施工法|連續壁|懸臂工法|隧道|NATM|潛盾|基樁|大體積混凝土|瀝青|工法/.test(sample)) {
+  if (/施工法|連續壁|懸臂工法|隧道|NATM|潛盾|大體積混凝土|瀝青|地盤改良|特密管/.test(sample)) {
     return 'construction';
   }
-  if (/營建管理|PERT|CPM|採購法|品管/.test(sample)) {
+  if (/營建管理|PERT|CPM|要徑|採購法|三級品管/.test(sample)) {
     return 'management';
+  }
+  if (/材料力學|結構學|彎矩分配|傾角變位|撓度|影響線|虛功|矩陣位移/.test(sample)) {
+    return 'struct_analysis';
   }
   return 'struct_analysis';
 }

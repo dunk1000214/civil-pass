@@ -130,12 +130,12 @@ export function mergeWorkbenchStates(
     ...(local.deletedExampleIds || [])
   ]);
 
-  // Union cards (ignoring tombstoned IDs and deduplicating identical subject+type+front content)
+  // Union cards (ignoring tombstoned IDs and deduplicating identical content)
   const cardMap = new Map<string, StudyCard>();
   const cardSigToId = new Map<string, string>();
   const addCard = (c: StudyCard, isPreferredSide: boolean) => {
     if (deletedCardSet.has(c.id)) return;
-    const sig = `${c.subjectId}::${c.type}::${c.front.trim()}`;
+    const sig = `${c.front.trim()}`;
     const existingId = cardMap.has(c.id) ? c.id : cardSigToId.get(sig);
     if (!existingId) {
       cardMap.set(c.id, c);
@@ -143,6 +143,18 @@ export function mergeWorkbenchStates(
       return;
     }
     const existing = cardMap.get(existingId)!;
+    const incTime = c.updatedAt ? new Date(c.updatedAt).getTime() : 0;
+    const extTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+    if (incTime !== extTime) {
+      const newer = incTime > extTime ? c : existing;
+      const older = incTime > extTime ? existing : c;
+      cardMap.set(existingId, {
+        ...newer,
+        id: existingId,
+        reps: Math.max(newer.reps || 0, older.reps || 0)
+      });
+      return;
+    }
     if ((c.reps || 0) > (existing.reps || 0)) {
       cardMap.set(existingId, { ...c, id: existingId });
     } else if ((c.reps || 0) === (existing.reps || 0) && isPreferredSide) {
@@ -153,13 +165,13 @@ export function mergeWorkbenchStates(
   cloud.cards.forEach((c) => addCard(c, !preferLocalMeta));
   local.cards.forEach((c) => addCard(c, preferLocalMeta));
 
-  // Union blind examples (preferring non-untested / more recently practiced, deduplicating by content signature)
+  // Union blind examples (respecting per-item updatedAt so subject changes always sync)
   const exampleMap = new Map<string, BlindExample>();
   const exSigToId = new Map<string, string>();
   const statusRank = { untested: 0, stuck: 1, hinted: 2, mastered: 3 };
   const addExample = (ex: BlindExample, isPreferredSide: boolean) => {
     if (deletedExampleSet.has(ex.id)) return;
-    const sig = `${ex.subjectId}::${ex.exampleLabel.trim()}::${ex.pageRef.trim()}`;
+    const sig = `${ex.chapter.trim()}::${ex.exampleLabel.trim()}::${ex.pageRef.trim()}`;
     const existingId = exampleMap.has(ex.id) ? ex.id : exSigToId.get(sig);
     if (!existingId) {
       exampleMap.set(ex.id, ex);
@@ -167,6 +179,13 @@ export function mergeWorkbenchStates(
       return;
     }
     const existing = exampleMap.get(existingId)!;
+    const incTime = ex.updatedAt ? new Date(ex.updatedAt).getTime() : 0;
+    const extTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+    if (incTime !== extTime) {
+      const newer = incTime > extTime ? ex : existing;
+      exampleMap.set(existingId, { ...newer, id: existingId });
+      return;
+    }
     const existingDate = existing.lastPracticed || '';
     const incomingDate = ex.lastPracticed || '';
     if (incomingDate > existingDate) {

@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Search,
   Shuffle,
   Square,
   Trash2,
@@ -23,6 +24,7 @@ interface PracticeViewProps {
   state: WorkbenchState;
   initialMode: PracticeMode;
   onRateExample: (exampleId: string, status: ExampleStatus, mode: PracticeMode) => void;
+  onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCallback?: () => void) => void;
@@ -33,6 +35,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   state,
   initialMode,
   onRateExample,
+  onChangeExamplesSubject,
   onDeleteExample,
   onDeleteExamplesBatch,
   onOpenStopLoss,
@@ -47,6 +50,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [hintLevel, setHintLevel] = useState<number>(0);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [poolSearch, setPoolSearch] = useState<string>('');
+  const [batchTargetSubject, setBatchTargetSubject] = useState<SubjectId>('struct_design');
 
   const defaultSeconds = mode === 'skeleton' ? 10 * 60 : 25 * 60;
   const [secondsLeft, setSecondsLeft] = useState<number>(defaultSeconds);
@@ -77,6 +82,15 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     (ex) =>
       !state.exemptSubjects[ex.subjectId] &&
       (subjectFilter === 'all' || ex.subjectId === subjectFilter)
+  );
+  const q = poolSearch.trim().toLowerCase();
+  const displayedPool = pool.filter(
+    (ex) =>
+      !q ||
+      ex.exampleLabel.toLowerCase().includes(q) ||
+      ex.pageRef.toLowerCase().includes(q) ||
+      ex.chapter.toLowerCase().includes(q) ||
+      ex.typeTitle.toLowerCase().includes(q)
   );
 
   const activeEx = pool.find((ex) => ex.id === activeId) || pool[0] || null;
@@ -223,10 +237,24 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             <div className="px-4 sm:px-5 py-3 bg-[var(--surface)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: getSubjectById(activeEx.subjectId).accentHex }}
                 />
-                <span className="text-sm font-bold">{getSubjectById(activeEx.subjectId).name}</span>
+                <select
+                  value={activeEx.subjectId}
+                  onChange={(e) =>
+                    onChangeExamplesSubject([activeEx.id], e.target.value as SubjectId)
+                  }
+                  aria-label="修改此題科目"
+                  title="點擊可直接修改此題的科目分類"
+                  className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-sm font-bold text-[var(--fg)] cursor-pointer"
+                >
+                  {SUBJECTS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
                 {activeEx.typeIndex > activeEx.totalTypes / 2 && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--primary)] font-medium">
                     後段防盲點
@@ -376,7 +404,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           {/* Side Pool List */}
           <div className="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold">講義盲測題庫 ({pool.length} 題)</h3>
+              <h3 className="text-sm font-bold">講義盲測題庫 ({displayedPool.length} 題)</h3>
               {pool.length > 0 && (
                 <button
                   onClick={() => {
@@ -389,45 +417,88 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                       : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)]'
                   }`}
                 >
-                  <CheckSquare className="w-3.5 h-3.5" /> {selectMode ? '取消多選' : '批次刪除'}
+                  <CheckSquare className="w-3.5 h-3.5" /> {selectMode ? '取消多選' : '批次改科 / 刪除'}
                 </button>
               )}
             </div>
 
-            {selectMode && pool.length > 0 && (
-              <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-between gap-2">
-                <button
-                  onClick={() => {
-                    if (selectedIds.size === pool.length) setSelectedIds(new Set());
-                    else setSelectedIds(new Set(pool.map((x) => x.id)));
-                  }}
-                  className="text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer"
-                >
-                  {selectedIds.size === pool.length ? '取消全選' : `全選 (${pool.length})`}
-                </button>
-                <button
-                  disabled={selectedIds.size === 0}
-                  onClick={() => {
-                    const ids = Array.from(selectedIds);
-                    if (
-                      window.confirm(`確定要刪除已勾選的 ${ids.length} 題盲測例題嗎？此操作無法復原。`)
-                    ) {
-                      onDeleteExamplesBatch(ids);
+            {pool.length > 0 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={poolSearch}
+                  onChange={(e) => setPoolSearch(e.target.value)}
+                  placeholder="篩選章節或例題（例：CH8、p. 8-）..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                />
+              </div>
+            )}
+
+            {selectMode && displayedPool.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => {
+                      if (selectedIds.size === displayedPool.length) setSelectedIds(new Set());
+                      else setSelectedIds(new Set(displayedPool.map((x) => x.id)));
+                    }}
+                    className="text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer"
+                  >
+                    {selectedIds.size === displayedPool.length
+                      ? '取消全選'
+                      : `全選目前 ${displayedPool.length} 題`}
+                  </button>
+                  <span className="text-xs text-[var(--muted)]">已選 {selectedIds.size} 題</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={batchTargetSubject}
+                    onChange={(e) => setBatchTargetSubject(e.target.value as SubjectId)}
+                    className="flex-1 min-w-[110px] px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                  >
+                    {SUBJECTS.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        移至：{s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={selectedIds.size === 0}
+                    onClick={() => {
+                      const ids = Array.from(selectedIds);
+                      onChangeExamplesSubject(ids, batchTargetSubject);
                       setSelectedIds(new Set());
                       setSelectMode(false);
-                      setActiveId(null);
-                      setHintLevel(0);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--error)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> 刪除已選 ({selectedIds.size})
-                </button>
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    改科
+                  </button>
+                  <button
+                    disabled={selectedIds.size === 0}
+                    onClick={() => {
+                      const ids = Array.from(selectedIds);
+                      if (
+                        window.confirm(`確定要刪除已勾選的 ${ids.length} 題盲測例題嗎？此操作無法復原。`)
+                      ) {
+                        onDeleteExamplesBatch(ids);
+                        setSelectedIds(new Set());
+                        setSelectMode(false);
+                        setActiveId(null);
+                        setHintLevel(0);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--error)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> 刪除
+                  </button>
+                </div>
               </div>
             )}
 
             <div className="space-y-1.5 max-h-[420px] lg:max-h-[540px] overflow-y-auto pr-1">
-              {pool.map((ex) => {
+              {displayedPool.map((ex) => {
                 const isSel = ex.id === activeEx.id;
                 const isChecked = selectedIds.has(ex.id);
                 const dotColor =

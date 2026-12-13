@@ -40,6 +40,7 @@ export interface StudyCard {
   interval: number;
   ease: number;
   reps: number;
+  updatedAt?: string;
 }
 
 export interface BlindExample {
@@ -59,6 +60,7 @@ export interface BlindExample {
   status: ExampleStatus;
   lastMode: PracticeMode | null;
   lastPracticed: string | null;
+  updatedAt?: string;
 }
 
 export interface ConceptStopLossItem {

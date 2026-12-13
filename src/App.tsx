@@ -21,7 +21,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { StopLossModal } from './components/StopLossModal';
 import { SubjectsView } from './components/SubjectsView';
 import { TodayView } from './components/TodayView';
-import { SUBJECTS } from './data/subjects';
+import { getSubjectById, SUBJECTS } from './data/subjects';
 import { addDaysISO, daysUntil, todayISO } from './lib/date';
 import {
   computeStreak,
@@ -310,6 +310,44 @@ export default function App() {
     };
     updateState((prev) => ({ ...prev, cards: [newCard, ...prev.cards] }));
     showNotice('已儲存新卡片並排入今日複習！');
+  };
+
+  const handleChangeCardsSubject = (ids: string[], newSubjectId: SubjectId) => {
+    const idSet = new Set(ids);
+    const now = new Date().toISOString();
+    const isQuickWinSub = newSubjectId === 'construction' || newSubjectId === 'surveying';
+    updateState((prev) => ({
+      ...prev,
+      cards: prev.cards.map((c) => {
+        if (!idSet.has(c.id)) return c;
+        let nextType = c.type;
+        if (isQuickWinSub && c.type === 'sop') nextType = 'quick_win';
+        else if (!isQuickWinSub && c.type === 'quick_win') nextType = 'sop';
+        return {
+          ...c,
+          subjectId: newSubjectId,
+          type: nextType,
+          updatedAt: now
+        };
+      })
+    }));
+    showNotice(
+      `已將 ${ids.length} 張卡片改歸類至「${getSubjectById(newSubjectId).name}」！`
+    );
+  };
+
+  const handleChangeExamplesSubject = (ids: string[], newSubjectId: SubjectId) => {
+    const idSet = new Set(ids);
+    const now = new Date().toISOString();
+    updateState((prev) => ({
+      ...prev,
+      examples: prev.examples.map((ex) =>
+        idSet.has(ex.id) ? { ...ex, subjectId: newSubjectId, updatedAt: now } : ex
+      )
+    }));
+    showNotice(
+      `已將 ${ids.length} 題盲測例題改歸類至「${getSubjectById(newSubjectId).name}」！`
+    );
   };
 
   const handleDeleteCard = (cardId: string) => {
@@ -617,6 +655,7 @@ export default function App() {
             state={state}
             initialMode={practiceModePreset}
             onRateExample={handleRateExample}
+            onChangeExamplesSubject={handleChangeExamplesSubject}
             onDeleteExample={handleDeleteExample}
             onDeleteExamplesBatch={handleDeleteExamplesBatch}
             onOpenStopLoss={(subjectId, source, afterCb) =>
@@ -637,6 +676,7 @@ export default function App() {
             }}
             onRateCard={handleRateCard}
             onAddManualCard={handleAddManualCard}
+            onChangeCardsSubject={handleChangeCardsSubject}
             onDeleteCard={handleDeleteCard}
             onDeleteCardsBatch={handleDeleteCardsBatch}
             onSyncStarterPack={handleSyncStarterPack}
