@@ -23,13 +23,20 @@ export function createInitialState(): WorkbenchState {
   });
 
   const parsedCh8 = parseNotebookLMDocument(SAMPLE_CH8_RAW_NOTE, 'struct_analysis');
-  const ch8Cards = materializeCards(parsedCh8, 'ch8');
+  const ch8Cards = materializeCards(parsedCh8, 'ch8').map((c, idx) => ({
+    ...c,
+    id: `ch8_card_${idx}`
+  }));
+  const ch8Examples = parsedCh8.examples.map((ex, idx) => ({
+    ...ex,
+    id: `ch8_ex_${idx}`
+  }));
   const quickWinCards = buildStarterQuickWinCards(today);
   const rearExamples = buildStarterRearExamples();
 
   return {
     version: 1,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(0).toISOString(), // Epoch timestamp so fresh unlogged devices never overwrite cloud settings
     settings: {
       examDate: '2027-11-20',
       dailyGoal: 3,
@@ -51,7 +58,9 @@ export function createInitialState(): WorkbenchState {
     },
     chapterMastery,
     cards: [...quickWinCards, ...ch8Cards],
-    examples: [...parsedCh8.examples, ...rearExamples],
+    examples: [...ch8Examples, ...rearExamples],
+    deletedCardIds: [],
+    deletedExampleIds: [],
     conceptParkingLot: [],
     weeklyPracticeRatio: {
       skeletonCount: 0,
@@ -82,6 +91,8 @@ export function normalizeState(raw: WorkbenchState): WorkbenchState {
     conceptParkingLot: Array.isArray(raw.conceptParkingLot) ? raw.conceptParkingLot : [],
     cards: Array.isArray(raw.cards) ? raw.cards : base.cards,
     examples: Array.isArray(raw.examples) ? raw.examples : base.examples,
+    deletedCardIds: Array.isArray(raw.deletedCardIds) ? raw.deletedCardIds : [],
+    deletedExampleIds: Array.isArray(raw.deletedExampleIds) ? raw.deletedExampleIds : [],
     todayTasksDone:
       raw.todayTasksDone && raw.todayTasksDone.date === today
         ? raw.todayTasksDone
@@ -91,6 +102,183 @@ export function normalizeState(raw: WorkbenchState): WorkbenchState {
     merged.activityLog[today] = 0;
   }
   return merged;
+}
+
+/**
+ * Lossless two-way state merge between local and cloud states:
+ * - Unions cards & examples by ID so unlogged work on one device NEVER wipes cloud chapters!
+ * - Respects tombstones (deletedCardIds / deletedExampleIds) so intentional deletions still sync.
+ * - Takes Math.max on activityLog & practice counts so study streaks never regress.
+ */
+export function mergeWorkbenchStates(
+  localRaw: WorkbenchState,
+  cloudRaw: WorkbenchState
+): WorkbenchState {
+  const local = normalizeState(localRaw);
+  const cloud = normalizeState(cloudRaw);
+  const localTime = new Date(local.updatedAt || 0).getTime();
+  const cloudTime = new Date(cloud.updatedAt || 0).getTime();
+  const preferLocalMeta = localTime > cloudTime;
+
+  // Union tombstones
+  const deletedCardSet = new Set<string>([
+    ...(cloud.deletedCardIds || []),
+    ...(local.deletedCardIds || [])
+  ]);
+  const deletedExampleSet = new Set<string>([
+    ...(cloud.deletedExampleIds || []),
+    ...(local.deletedExampleIds || [])
+  ]);
+
+  // Union cards (ignoring tombstoned IDs and deduplicating identical subject+type+front content)
+  const cardMap = new Map<string, StudyCard>();
+  const cardSigToId = new Map<string, string>();
+  const addCard = (c: StudyCard, isPreferredSide: boolean) => {
+    if (deletedCardSet.has(c.id)) return;
+    const sig = `${c.subjectId}::${c.type}::${c.front.trim()}`;
+    const existingId = cardMap.has(c.id) ? c.id : cardSigToId.get(sig);
+    if (!existingId) {
+      cardMap.set(c.id, c);
+      cardSigToId.set(sig, c.id);
+      return;
+    }
+    const existing = cardMap.get(existingId)!;
+    if ((c.reps || 0) > (existing.reps || 0)) {
+      cardMap.set(existingId, { ...c, id: existingId });
+    } else if ((c.reps || 0) === (existing.reps || 0) && isPreferredSide) {
+      cardMap.set(existingId, { ...c, id: existingId });
+    }
+  };
+
+  cloud.cards.forEach((c) => addCard(c, !preferLocalMeta));
+  local.cards.forEach((c) => addCard(c, preferLocalMeta));
+
+  // Union blind examples (preferring non-untested / more recently practiced, deduplicating by content signature)
+  const exampleMap = new Map<string, BlindExample>();
+  const exSigToId = new Map<string, string>();
+  const statusRank = { untested: 0, stuck: 1, hinted: 2, mastered: 3 };
+  const addExample = (ex: BlindExample, isPreferredSide: boolean) => {
+    if (deletedExampleSet.has(ex.id)) return;
+    const sig = `${ex.subjectId}::${ex.exampleLabel.trim()}::${ex.pageRef.trim()}`;
+    const existingId = exampleMap.has(ex.id) ? ex.id : exSigToId.get(sig);
+    if (!existingId) {
+      exampleMap.set(ex.id, ex);
+      exSigToId.set(sig, ex.id);
+      return;
+    }
+    const existing = exampleMap.get(existingId)!;
+    const existingDate = existing.lastPracticed || '';
+    const incomingDate = ex.lastPracticed || '';
+    if (incomingDate > existingDate) {
+      exampleMap.set(existingId, { ...ex, id: existingId });
+    } else if (
+      incomingDate === existingDate &&
+      (statusRank[ex.status] > statusRank[existing.status] || isPreferredSide)
+    ) {
+      exampleMap.set(existingId, { ...ex, id: existingId });
+    }
+  };
+
+  cloud.examples.forEach((ex) => addExample(ex, !preferLocalMeta));
+  local.examples.forEach((ex) => addExample(ex, preferLocalMeta));
+
+  // Union concept parking lot (if resolved on either side, stay resolved)
+  const parkMap = new Map(cloud.conceptParkingLot.map((p) => [p.id, p]));
+  local.conceptParkingLot.forEach((p) => {
+    const ex = parkMap.get(p.id);
+    if (!ex) parkMap.set(p.id, p);
+    else parkMap.set(p.id, { ...ex, resolved: ex.resolved || p.resolved });
+  });
+
+  // Merge activity log by taking max per date
+  const activityLog: Record<string, number> = { ...cloud.activityLog };
+  for (const [day, val] of Object.entries(local.activityLog)) {
+    activityLog[day] = Math.max(activityLog[day] || 0, val || 0);
+  }
+
+  // Merge chapter mastery by taking max level
+  const chapterMastery: Record<string, MasteryLevel> = { ...cloud.chapterMastery };
+  for (const [k, v] of Object.entries(local.chapterMastery)) {
+    chapterMastery[k] = Math.max(chapterMastery[k] || 0, v || 0) as MasteryLevel;
+  }
+
+  const today = todayISO();
+  const todayTasksDone = {
+    date: today,
+    quickWinCount: Math.max(
+      cloud.todayTasksDone.date === today ? cloud.todayTasksDone.quickWinCount : 0,
+      local.todayTasksDone.date === today ? local.todayTasksDone.quickWinCount : 0
+    ),
+    calcCardCount: Math.max(
+      cloud.todayTasksDone.date === today ? cloud.todayTasksDone.calcCardCount : 0,
+      local.todayTasksDone.date === today ? local.todayTasksDone.calcCardCount : 0
+    ),
+    blindExCount: Math.max(
+      cloud.todayTasksDone.date === today ? cloud.todayTasksDone.blindExCount : 0,
+      local.todayTasksDone.date === today ? local.todayTasksDone.blindExCount : 0
+    )
+  };
+
+  return {
+    version: 1,
+    updatedAt: new Date(Math.max(localTime, cloudTime, Date.now())).toISOString(),
+    settings: preferLocalMeta ? local.settings : cloud.settings,
+    exemptSubjects: preferLocalMeta ? local.exemptSubjects : cloud.exemptSubjects,
+    scores: preferLocalMeta ? local.scores : cloud.scores,
+    chapterMastery,
+    cards: Array.from(cardMap.values()),
+    examples: Array.from(exampleMap.values()),
+    deletedCardIds: Array.from(deletedCardSet),
+    deletedExampleIds: Array.from(deletedExampleSet),
+    conceptParkingLot: Array.from(parkMap.values()),
+    weeklyPracticeRatio: {
+      skeletonCount: Math.max(
+        cloud.weeklyPracticeRatio.skeletonCount,
+        local.weeklyPracticeRatio.skeletonCount
+      ),
+      fullCalcCount: Math.max(
+        cloud.weeklyPracticeRatio.fullCalcCount,
+        local.weeklyPracticeRatio.fullCalcCount
+      )
+    },
+    activityLog,
+    todayTasksDone
+  };
+}
+
+/**
+ * Non-destructively restores or adds any missing built-in Construction & Surveying starter cards
+ * and Surveying calculation blind examples without overwriting existing user data.
+ */
+export function mergeStarterPackIntoState(prev: WorkbenchState): {
+  next: WorkbenchState;
+  addedCards: number;
+  addedExamples: number;
+} {
+  const today = todayISO();
+  const starterCards = buildStarterQuickWinCards(today);
+  const starterExamples = buildStarterRearExamples();
+
+  const existingCardIds = new Set(prev.cards.map((c) => c.id));
+  const existingExIds = new Set(prev.examples.map((e) => e.id));
+
+  const newCards = starterCards.filter((c) => !existingCardIds.has(c.id));
+  const newExamples = starterExamples.filter((e) => !existingExIds.has(e.id));
+
+  const addedCardIds = new Set(newCards.map((c) => c.id));
+  const addedExIds = new Set(newExamples.map((e) => e.id));
+
+  return {
+    next: {
+      ...prev,
+      cards: [...newCards, ...prev.cards],
+      examples: [...newExamples, ...prev.examples],
+      deletedCardIds: (prev.deletedCardIds || []).filter((id) => !addedCardIds.has(id)),
+      deletedExampleIds: (prev.deletedExampleIds || []).filter((id) => !addedExIds.has(id))
+    },
+    addedCards: newCards.length,
+    addedExamples: newExamples.length
+  };
 }
 
 export function loadLocalState(): WorkbenchState {
@@ -111,7 +299,10 @@ export function saveLocalState(state: WorkbenchState): void {
   }
 }
 
-export function previewNextInterval(card: StudyCard, quality: 1 | 2 | 3 | 4): { days: number; label: string } {
+export function previewNextInterval(
+  card: StudyCard,
+  quality: 1 | 2 | 3 | 4
+): { days: number; label: string } {
   if (quality === 1) return { days: 0, label: '今天重練' };
   if (quality === 2) return { days: 1, label: '1 天後' };
   const reps = card.reps || 0;
@@ -143,7 +334,9 @@ export function pickSmartExample(
   preferRear = true
 ): BlindExample | null {
   let pool = examples.filter(
-    (ex) => !exemptSubjects[ex.subjectId] && (subjectFilter === 'all' || ex.subjectId === subjectFilter)
+    (ex) =>
+      !exemptSubjects[ex.subjectId] &&
+      (subjectFilter === 'all' || ex.subjectId === subjectFilter)
   );
   if (pool.length === 0) return null;
   const notMastered = pool.filter((ex) => ex.status !== 'mastered');

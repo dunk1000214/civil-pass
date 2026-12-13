@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   BookMarked,
   Calculator,
   Check,
+  CheckCircle2,
   ClipboardCopy,
   Download,
   ExternalLink,
   FileCode2,
+  RotateCcw,
   Wand2
 } from 'lucide-react';
 import {
@@ -16,18 +20,25 @@ import {
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { downloadMarkdownFile, triggerObsidianWrite } from '../lib/obsidian';
 import { materializeCards, parseNotebookLMDocument } from '../lib/parser';
+import { getSupabaseConfig } from '../lib/supabase';
 import { BlindExample, StudyCard, SubjectId, UserSettings } from '../types';
 
 interface ConvertViewProps {
   settings: UserSettings;
+  isCloudLoggedIn: boolean;
+  onOpenCloudSync: () => void;
   onImportAssets: (cards: StudyCard[], examples: BlindExample[]) => void;
+  onGotoAfterImport: (hasExamples: boolean) => void;
   onOpenSettings: () => void;
   onNotify: (msg: string) => void;
 }
 
 export const ConvertView: React.FC<ConvertViewProps> = ({
   settings,
+  isCloudLoggedIn,
+  onOpenCloudSync,
   onImportAssets,
+  onGotoAfterImport,
   onOpenSettings,
   onNotify
 }) => {
@@ -35,6 +46,10 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
   const [subjectOverride, setSubjectOverride] = useState<SubjectId | 'auto'>('auto');
   const [outTab, setOutTab] = useState<'assets' | 'obsidian'>('assets');
   const [copiedWhich, setCopiedWhich] = useState<'calc' | 'essay' | null>(null);
+  const [importedSnapshot, setImportedSnapshot] = useState<string | null>(null);
+  const [obsidianExported, setObsidianExported] = useState<boolean>(false);
+
+  const hasCloudConfig = getSupabaseConfig().source !== 'none';
 
   const parsed = useMemo(
     () =>
@@ -50,6 +65,8 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
     parsed.subjectId === 'construction' || parsed.subjectId === 'surveying';
   const totalCards =
     parsed.formulaCards.length + parsed.sopCards.length + parsed.trapCards.length;
+
+  const isAlreadyImported = !!rawText.trim() && importedSnapshot === rawText.trim();
 
   const handleCopyPrompt = (kind: 'calc' | 'essay') => {
     const promptText = kind === 'calc' ? MASTER_NOTEBOOKLM_PROMPT : ESSAY_NOTEBOOKLM_PROMPT;
@@ -71,7 +88,8 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
     }
     const cards = materializeCards(parsed, 'nlm', isQuickWinSubject);
     onImportAssets(cards, parsed.examples);
-    setRawText('');
+    setImportedSnapshot(rawText.trim());
+    // Keep rawText intact so the user can immediately switch to "一鍵進 Obsidian" without re-pasting!
   };
 
   const handleWriteObsidian = () => {
@@ -82,11 +100,19 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
       settings.obsidianVault,
       settings.obsidianFolder
     );
+    setObsidianExported(true);
     if (res.mode === 'clipboard_fallback') {
       onNotify('本章字數較長，已自動複製全文並開啟 Obsidian 建新檔，直接貼上即可！');
     } else {
       onNotify('已呼叫 Obsidian 建立筆記！');
     }
+  };
+
+  const handleClearBox = () => {
+    setRawText('');
+    setImportedSnapshot(null);
+    setObsidianExported(false);
+    setOutTab('assets');
   };
 
   const vaultLabel = settings.obsidianVault
@@ -95,12 +121,30 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Unlogged Cloud Reminder Banner */}
+      {hasCloudConfig && !isCloudLoggedIn && (
+        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--warning)] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs sm:text-sm">
+            <AlertTriangle className="w-4 h-4 text-[var(--warning)] shrink-0" />
+            <span>
+              目前此裝置<strong>尚未登入雲端同步</strong>（即使現在匯入，之後登入也會自動智慧合併、不會覆蓋舊資料，但建議先登入）。
+            </span>
+          </div>
+          <button
+            onClick={onOpenCloudSync}
+            className="tap-scale px-3.5 py-1.5 rounded-xl bg-[var(--warning)] text-white text-xs font-semibold cursor-pointer shrink-0"
+          >
+            立即登入同步
+          </button>
+        </div>
+      )}
+
       {/* Top Prompt Picker Banner */}
       <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3">
         <div>
           <h2 className="text-base font-bold">NotebookLM 一貼全自動轉化箱</h2>
           <p className="text-sm text-[var(--muted)] mt-1">
-            依科目複製提示詞丟給 NotebookLM → 原文貼下方 → 一鍵同時「入庫卡片與盲測題」＋「直接寫入 Obsidian」。
+            貼入一次原文，可連續完成「① 入庫卡片與盲測題」＋「② 一鍵寫入 Obsidian」（入庫後不會清空文字，兩邊都能安心點完再清空）。
           </p>
         </div>
 
@@ -136,23 +180,40 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
         <div className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-sm font-semibold">步驟 1：貼上 NotebookLM 原始文字</label>
-            <select
-              value={subjectOverride}
-              onChange={(e) => setSubjectOverride(e.target.value as SubjectId | 'auto')}
-              className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--fg)]"
-            >
-              <option value="auto">自動偵測（{detectedSub.name}）</option>
-              {SUBJECTS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  指定：{s.name}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-2">
+              <select
+                value={subjectOverride}
+                onChange={(e) => setSubjectOverride(e.target.value as SubjectId | 'auto')}
+                className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--fg)]"
+              >
+                <option value="auto">自動偵測（{detectedSub.name}）</option>
+                {SUBJECTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    指定：{s.name}
+                  </option>
+                ))}
+              </select>
+              {rawText.trim() && (
+                <button
+                  onClick={handleClearBox}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                  title="清空輸入框準備下一章"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> 清空
+                </button>
+              )}
+            </div>
           </div>
           <textarea
             rows={11}
             value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
+            onChange={(e) => {
+              setRawText(e.target.value);
+              if (importedSnapshot && e.target.value.trim() !== importedSnapshot) {
+                setImportedSnapshot(null);
+              }
+              setObsidianExported(false);
+            }}
             placeholder="把 NotebookLM 整理的文字整篇貼進來！不論是計算科 6 節、或施工法／測量申論 4 節，都會自動清洗公式並拆卡。"
             className="w-full p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] font-mono text-[var(--fg)] leading-relaxed"
           />
@@ -168,7 +229,12 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
                   : 'bg-[var(--surface)] text-[var(--muted)]'
               }`}
             >
-              <Wand2 className="w-4 h-4" /> 自動拆出 ({totalCards}卡)
+              {isAlreadyImported ? (
+                <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
+              ) : (
+                <Wand2 className="w-4 h-4" />
+              )}
+              <span>① 拆卡入庫 ({totalCards}卡)</span>
             </button>
             <button
               onClick={() => setOutTab('obsidian')}
@@ -178,7 +244,12 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
                   : 'bg-[var(--surface)] text-[var(--muted)]'
               }`}
             >
-              <FileCode2 className="w-4 h-4" /> 一鍵進 Obsidian
+              {obsidianExported ? (
+                <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
+              ) : (
+                <FileCode2 className="w-4 h-4" />
+              )}
+              <span>② 進 Obsidian</span>
             </button>
           </div>
 
@@ -186,7 +257,7 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
             <div className="p-7 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--border)] text-center space-y-2">
               <div className="text-sm font-semibold">尚未貼入原文</div>
               <p className="text-sm text-[var(--muted)]">
-                施工法、工程測量、結構、大地全部都能自己透過這裡自動建卡，完全免手動打字！
+                貼上後先按「① 拆卡入庫」，再切到「② 進 Obsidian」一鍵建檔，兩件事一次搞定！
               </p>
             </div>
           ) : outTab === 'assets' ? (
@@ -221,24 +292,47 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
               <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--muted)]">
                 {isQuickWinSubject ? (
                   <span>
-                    自動歸類：偵測為 <strong className="text-[var(--fg)]">{detectedSub.name}</strong>，入庫後將自動納入首頁{' '}
+                    自動歸類：偵測為 <strong className="text-[var(--fg)]">{detectedSub.name}</strong>，入庫後自動納入首頁{' '}
                     <strong className="text-[var(--primary)]">Step 1 每日 3 分鐘搶分包</strong>
                     {parsed.examples.length > 0 ? '與講義盲測池' : ''}。
                   </span>
                 ) : (
                   <span>
-                    自動歸類：偵測為 <strong className="text-[var(--fg)]">{detectedSub.name}</strong>，入庫後將自動排入首頁{' '}
+                    自動歸類：偵測為 <strong className="text-[var(--fg)]">{detectedSub.name}</strong>，入庫後自動排入首頁{' '}
                     <strong className="text-[var(--primary)]">Step 2 公式/SOP 複習</strong>與講義盲測池。
                   </span>
                 )}
               </div>
 
-              <button
-                onClick={handleCommitImport}
-                className="tap-scale w-full min-h-[48px] py-3 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)] text-sm font-semibold transition cursor-pointer"
-              >
-                一鍵全部入庫到複習與盲測池！
-              </button>
+              {!isAlreadyImported ? (
+                <button
+                  onClick={handleCommitImport}
+                  className="tap-scale w-full min-h-[48px] py-3 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)] text-sm font-semibold transition cursor-pointer"
+                >
+                  ① 一鍵全部入庫到 App（保留原文供寫入 Obsidian）
+                </button>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--success)] text-sm font-semibold text-[var(--success)] flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>本篇已完成入庫！原文已幫你保留，可直接寫入 Obsidian：</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      onClick={() => setOutTab('obsidian')}
+                      className="tap-scale min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <FileCode2 className="w-4 h-4" /> ② 前往寫入 Obsidian →
+                    </button>
+                    <button
+                      onClick={() => onGotoAfterImport(parsed.examples.length > 0)}
+                      className="tap-scale min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      直接去複習／盲測 <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -263,7 +357,10 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
                     onClick={() => {
                       navigator.clipboard
                         ?.writeText(parsed.cleanMd)
-                        .then(() => onNotify('已複製 Obsidian 完美格式 Markdown！'));
+                        .then(() => {
+                          setObsidianExported(true);
+                          onNotify('已複製 Obsidian 完美格式 Markdown！');
+                        });
                     }}
                     className="tap-scale min-h-[46px] inline-flex items-center gap-1 py-2.5 px-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm font-medium cursor-pointer"
                   >
@@ -272,6 +369,7 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
                   <button
                     onClick={() => {
                       downloadMarkdownFile(parsed.chapterTitle || '土木筆記', parsed.cleanMd);
+                      setObsidianExported(true);
                       onNotify('已下載 .md 檔案！');
                     }}
                     className="tap-scale min-h-[46px] inline-flex items-center gap-1 py-2.5 px-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm font-medium cursor-pointer"
@@ -279,6 +377,14 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
                     <Download className="w-4 h-4" /> .md
                   </button>
                 </div>
+                {!isAlreadyImported && (
+                  <button
+                    onClick={() => setOutTab('assets')}
+                    className="text-xs text-[var(--primary)] font-medium hover:underline cursor-pointer"
+                  >
+                    ← 還沒入庫到 App？點此切回「① 拆卡入庫」
+                  </button>
+                )}
               </div>
 
               <textarea

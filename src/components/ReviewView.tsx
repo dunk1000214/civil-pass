@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  CheckSquare,
   Download,
   HelpCircle,
   ImagePlus,
   Plus,
   Search,
+  Square,
   Trash2,
   X
 } from 'lucide-react';
@@ -24,6 +26,7 @@ interface ReviewViewProps {
   onAddManualCard: (card: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>) => void;
   onDeleteCard: (cardId: string) => void;
   onDeleteCardsBatch: (ids: string[]) => void;
+  onSyncStarterPack: () => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCb?: () => void) => void;
   onNotify: (msg: string) => void;
 }
@@ -37,6 +40,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   onAddManualCard,
   onDeleteCard,
   onDeleteCardsBatch,
+  onSyncStarterPack,
   onOpenStopLoss,
   onNotify
 }) => {
@@ -47,6 +51,8 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentCardId, setCurrentCardId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState<boolean>(false);
+  const [selectMode, setSelectMode] = useState<boolean>(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [draftSubject, setDraftSubject] = useState<SubjectId>('struct_design');
@@ -401,7 +407,13 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-[var(--fg)]"
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={onSyncStarterPack}
+                className="tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--primary)] text-sm font-semibold text-[var(--primary)] cursor-pointer"
+              >
+                📥 補齊施工／測量包
+              </button>
               <button
                 onClick={() => {
                   downloadMarkdownFile(
@@ -417,33 +429,96 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               {browseList.length > 0 && (
                 <button
                   onClick={() => {
-                    if (
-                      window.confirm(
-                        `確定要刪除目前篩選顯示的 ${browseList.length} 張卡片嗎？此操作無法復原。`
-                      )
-                    ) {
-                      onDeleteCardsBatch(browseList.map((c) => c.id));
-                    }
+                    setSelectMode((v) => !v);
+                    setSelectedIds(new Set());
                   }}
-                  className="tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--error)] text-sm font-medium text-[var(--error)] cursor-pointer"
+                  className={`tap-scale min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-sm font-medium cursor-pointer ${
+                    selectMode
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                      : 'bg-[var(--card)] border-[var(--border)] text-[var(--fg)]'
+                  }`}
                 >
-                  <Trash2 className="w-4 h-4" /> 清空此篩選 ({browseList.length})
+                  <CheckSquare className="w-4 h-4" /> {selectMode ? '取消多選' : '批次刪除'}
                 </button>
               )}
             </div>
           </div>
 
+          {/* Multi-Select Batch Action Bar */}
+          {selectMode && browseList.length > 0 && (
+            <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => {
+                    if (selectedIds.size === browseList.length) {
+                      setSelectedIds(new Set());
+                    } else {
+                      setSelectedIds(new Set(browseList.map((c) => c.id)));
+                    }
+                  }}
+                  className="text-sm font-semibold text-[var(--primary)] hover:underline cursor-pointer"
+                >
+                  {selectedIds.size === browseList.length ? '取消全選' : `全選目前 ${browseList.length} 張`}
+                </button>
+                <span className="text-xs text-[var(--muted)]">已勾選 {selectedIds.size} 張</span>
+              </div>
+              <button
+                disabled={selectedIds.size === 0}
+                onClick={() => {
+                  const ids = Array.from(selectedIds);
+                  if (
+                    window.confirm(
+                      `確定要永久刪除已勾選的 ${ids.length} 張卡片嗎？此操作無法復原。`
+                    )
+                  ) {
+                    onDeleteCardsBatch(ids);
+                    setSelectedIds(new Set());
+                    setSelectMode(false);
+                  }
+                }}
+                className="tap-scale inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--error)] text-white text-sm font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" /> 刪除已選 ({selectedIds.size})
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {browseList.map((c) => {
               const sub = getSubjectById(c.subjectId);
+              const isChecked = selectedIds.has(c.id);
+              const toggleCheck = () => {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(c.id)) next.delete(c.id);
+                  else next.add(c.id);
+                  return next;
+                });
+              };
               return (
                 <div
                   key={c.id}
-                  className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--border)] flex flex-col justify-between gap-3"
+                  onClick={selectMode ? toggleCheck : undefined}
+                  className={`p-4 rounded-2xl bg-[var(--card)] border flex flex-col justify-between gap-3 transition ${
+                    selectMode ? 'cursor-pointer' : ''
+                  } ${
+                    selectMode && isChecked
+                      ? 'border-[var(--error)] ring-1 ring-[var(--error)]'
+                      : 'border-[var(--border)]'
+                  }`}
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {selectMode && (
+                          <span className="text-[var(--primary)] mr-0.5">
+                            {isChecked ? (
+                              <CheckSquare className="w-4 h-4 text-[var(--error)]" />
+                            ) : (
+                              <Square className="w-4 h-4 text-[var(--muted)]" />
+                            )}
+                          </span>
+                        )}
                         <span
                           className="w-2.5 h-2.5 rounded-full"
                           style={{ backgroundColor: sub.accentHex }}
@@ -462,25 +537,32 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                       className="text-sm"
                     />
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
-                    <button
-                      onClick={() => {
-                        setSubView('study');
-                        setOnlyDue(false);
-                        setCurrentCardId(c.id);
-                        setFlipped(false);
-                      }}
-                      className="text-sm font-semibold text-[var(--primary)] cursor-pointer"
-                    >
-                      單獨練習這張
-                    </button>
-                    <button
-                      onClick={() => onDeleteCard(c.id)}
-                      className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" /> 刪除
-                    </button>
-                  </div>
+                  {!selectMode && (
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+                      <button
+                        onClick={() => {
+                          setSubView('study');
+                          setOnlyDue(false);
+                          setCurrentCardId(c.id);
+                          setFlipped(false);
+                        }}
+                        className="text-sm font-semibold text-[var(--primary)] cursor-pointer"
+                      >
+                        單獨練習這張
+                      </button>
+                      <button
+                        onClick={() => {
+                          const titleSnippet = c.front.split('\n')[0].slice(0, 30);
+                          if (window.confirm(`確定要刪除這張卡片嗎？\n「${titleSnippet}…」`)) {
+                            onDeleteCard(c.id);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" /> 刪除
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}

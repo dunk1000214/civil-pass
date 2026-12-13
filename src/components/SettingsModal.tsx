@@ -9,6 +9,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onSaveSettings: (next: UserSettings) => void;
   onImportJson: (raw: string) => void;
+  onSyncStarterPack: () => void;
   onClearAllContent: () => void;
   onResetDemo: () => void;
 }
@@ -19,6 +20,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onSaveSettings,
   onImportJson,
+  onSyncStarterPack,
   onClearAllContent,
   onResetDemo
 }) => {
@@ -129,29 +131,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center gap-2">
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
             <button
               type="button"
-              onClick={handleExportJson}
-              className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer"
+              onClick={() => {
+                onSyncStarterPack();
+                onClose();
+              }}
+              className="tap-scale w-full min-h-[44px] py-2 px-3 rounded-xl bg-[var(--surface)] border border-[var(--primary)] text-[var(--primary)] text-sm font-semibold cursor-pointer"
             >
-              <Download className="w-4 h-4" /> 備份 JSON
+              📥 補回／更新內建「施工法＋測量」高頻題庫包
             </button>
-            <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer">
-              <Upload className="w-4 h-4" /> 還原 JSON
-              <input
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  const reader = new FileReader();
-                  reader.onload = (ev) => onImportJson(String(ev.target?.result || ''));
-                  reader.readAsText(f);
-                }}
-              />
-            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer"
+              >
+                <Download className="w-4 h-4" /> 備份 JSON
+              </button>
+              <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-medium cursor-pointer">
+                <Upload className="w-4 h-4" /> 還原 JSON
+                <input
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => onImportJson(String(ev.target?.result || ''));
+                    reader.readAsText(f);
+                  }}
+                />
+              </label>
+            </div>
           </div>
         </div>
 

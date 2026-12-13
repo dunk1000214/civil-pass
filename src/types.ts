@@ -88,6 +88,8 @@ export interface WorkbenchState {
   chapterMastery: Record<string, MasteryLevel>;
   cards: StudyCard[];
   examples: BlindExample[];
+  deletedCardIds?: string[];
+  deletedExampleIds?: string[];
   conceptParkingLot: ConceptStopLossItem[];
   weeklyPracticeRatio: {
     skeletonCount: number;

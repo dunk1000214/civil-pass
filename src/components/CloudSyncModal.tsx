@@ -107,8 +107,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
           </button>
         </div>
 
-        <p className="text-xs text-[var(--muted)]">
-          登入同一個免費 Supabase 帳號後，你的 <strong>iPhone、iPad、公務電腦</strong> 進度會自動同步。詳細 3 分鐘開通步驟見專案 <code>README.md</code>。
+        <p className="text-xs text-[var(--muted)] leading-relaxed">
+          登入同一個免費 Supabase 帳號後，<strong>iPhone、iPad、公務電腦</strong>會採用<strong>「智慧合併同步」</strong>——就算某台裝置忘記登入先匯入了新章節，登入時也會自動與雲端合併保留所有卡片與進度，不會蓋掉舊資料。
         </p>
 
         {errorMsg && (

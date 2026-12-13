@@ -27,6 +27,8 @@ import {
   computeStreak,
   createInitialState,
   loadLocalState,
+  mergeStarterPackIntoState,
+  mergeWorkbenchStates,
   normalizeState,
   previewNextInterval,
   saveLocalState
@@ -120,7 +122,7 @@ export default function App() {
   }, [state, cloudUser]);
 
   const performSyncWithUser = useCallback(
-    async (user: User, localSnapshot: WorkbenchState) => {
+    async (user: User, localSnapshot: WorkbenchState, silent = false) => {
       setSyncStatus('syncing');
       setSyncError(null);
       const pulled = await pullCloudState(user.id);
@@ -129,19 +131,27 @@ export default function App() {
         setSyncError(pulled.error);
         return;
       }
-      if (pulled.state && pulled.updatedAt) {
-        const cloudTime = new Date(pulled.updatedAt).getTime();
-        const localTime = new Date(localSnapshot.updatedAt || 0).getTime();
-        if (cloudTime > localTime) {
-          suppressNextPushRef.current = true;
-          setState(pulled.state);
-          saveLocalState(pulled.state);
-          setSyncStatus('synced');
-          setLastSyncedAt(new Date().toISOString());
-          showNotice('已從雲端同步最新備考進度！');
+
+      if (pulled.state) {
+        // Lossless smart merge: keeps BOTH cloud chapters and any newly added local items!
+        const merged = mergeWorkbenchStates(localSnapshot, pulled.state);
+        suppressNextPushRef.current = true;
+        setState(merged);
+        saveLocalState(merged);
+
+        const pushed = await pushCloudState(user.id, merged);
+        if (pushed.error) {
+          setSyncStatus('error');
+          setSyncError(pushed.error);
           return;
         }
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date().toISOString());
+        if (!silent) showNotice('已完成雙向智慧合併同步（已完整保留雲端與本機資料）！');
+        return;
       }
+
+      // First-ever upload to empty cloud table
       const pushed = await pushCloudState(user.id, localSnapshot);
       if (pushed.error) {
         setSyncStatus('error');
@@ -149,6 +159,7 @@ export default function App() {
       } else {
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
+        if (!silent) showNotice('已首次同步至雲端！');
       }
     },
     [showNotice]
@@ -167,6 +178,18 @@ export default function App() {
   useEffect(() => {
     refreshCloudAuth();
   }, [refreshCloudAuth]);
+
+  // Auto-pull & merge whenever user switches back to this device/tab
+  useEffect(() => {
+    if (!cloudUser) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        performSyncWithUser(cloudUser, loadLocalState(), true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [cloudUser, performSyncWithUser]);
 
   const updateState = useCallback((updater: (prev: WorkbenchState) => WorkbenchState) => {
     setState((prev) => {
@@ -271,8 +294,7 @@ export default function App() {
       cards: [...newCards, ...prev.cards],
       examples: [...newExamples, ...prev.examples]
     }));
-    showNotice(`一鍵入庫成功！新增 ${newCards.length} 張卡片 ＋ ${newExamples.length} 題盲測例題`);
-    switchTab(newExamples.length > 0 ? 'practice' : 'review');
+    showNotice(`已入庫 ${newCards.length} 張卡 ＋ ${newExamples.length} 題盲測！原文已保留，可直接寫入 Obsidian`);
   };
 
   const handleAddManualCard = (
@@ -291,20 +313,29 @@ export default function App() {
   };
 
   const handleDeleteCard = (cardId: string) => {
-    updateState((prev) => ({ ...prev, cards: prev.cards.filter((c) => c.id !== cardId) }));
+    updateState((prev) => ({
+      ...prev,
+      cards: prev.cards.filter((c) => c.id !== cardId),
+      deletedCardIds: Array.from(new Set([...(prev.deletedCardIds || []), cardId]))
+    }));
     showNotice('已刪除卡片');
   };
 
   const handleDeleteCardsBatch = (ids: string[]) => {
     const idSet = new Set(ids);
-    updateState((prev) => ({ ...prev, cards: prev.cards.filter((c) => !idSet.has(c.id)) }));
+    updateState((prev) => ({
+      ...prev,
+      cards: prev.cards.filter((c) => !idSet.has(c.id)),
+      deletedCardIds: Array.from(new Set([...(prev.deletedCardIds || []), ...ids]))
+    }));
     showNotice(`已批次刪除 ${ids.length} 張卡片`);
   };
 
   const handleDeleteExample = (exampleId: string) => {
     updateState((prev) => ({
       ...prev,
-      examples: prev.examples.filter((ex) => ex.id !== exampleId)
+      examples: prev.examples.filter((ex) => ex.id !== exampleId),
+      deletedExampleIds: Array.from(new Set([...(prev.deletedExampleIds || []), exampleId]))
     }));
     showNotice('已刪除該盲測例題');
   };
@@ -313,9 +344,26 @@ export default function App() {
     const idSet = new Set(ids);
     updateState((prev) => ({
       ...prev,
-      examples: prev.examples.filter((ex) => !idSet.has(ex.id))
+      examples: prev.examples.filter((ex) => !idSet.has(ex.id)),
+      deletedExampleIds: Array.from(new Set([...(prev.deletedExampleIds || []), ...ids]))
     }));
     showNotice(`已批次刪除 ${ids.length} 題盲測例題`);
+  };
+
+  const handleSyncStarterPack = () => {
+    let addedC = 0;
+    let addedE = 0;
+    updateState((prev) => {
+      const res = mergeStarterPackIntoState(prev);
+      addedC = res.addedCards;
+      addedE = res.addedExamples;
+      return res.next;
+    });
+    if (addedC === 0 && addedE === 0) {
+      showNotice('內建施工法（18張）與測量（14張＋計算題）已全部齊全，沒有缺漏！');
+    } else {
+      showNotice(`已補齊／擴充 ${addedC} 張施工與測量高頻卡 ＋ ${addedE} 題計算盲測！`);
+    }
   };
 
   const handleClearAllContent = () => {
@@ -323,6 +371,12 @@ export default function App() {
       ...prev,
       cards: [],
       examples: [],
+      deletedCardIds: Array.from(
+        new Set([...(prev.deletedCardIds || []), ...prev.cards.map((c) => c.id)])
+      ),
+      deletedExampleIds: Array.from(
+        new Set([...(prev.deletedExampleIds || []), ...prev.examples.map((e) => e.id)])
+      ),
       conceptParkingLot: []
     }));
     showNotice('已清空全部閃卡與盲測題庫，現在可以開始匯入你自己的講義！');
@@ -585,6 +639,7 @@ export default function App() {
             onAddManualCard={handleAddManualCard}
             onDeleteCard={handleDeleteCard}
             onDeleteCardsBatch={handleDeleteCardsBatch}
+            onSyncStarterPack={handleSyncStarterPack}
             onOpenStopLoss={(subjectId, source, afterCb) =>
               setStopLossModal({ open: true, subjectId, source, afterCb })
             }
@@ -595,7 +650,10 @@ export default function App() {
         {activeTab === 'convert' && (
           <ConvertView
             settings={state.settings}
+            isCloudLoggedIn={!!cloudUser}
+            onOpenCloudSync={() => setShowCloudModal(true)}
             onImportAssets={handleImportAssets}
+            onGotoAfterImport={(hasExamples) => switchTab(hasExamples ? 'practice' : 'review')}
             onOpenSettings={() => setShowSettings(true)}
             onNotify={showNotice}
           />
@@ -686,6 +744,7 @@ export default function App() {
           showNotice('設定已儲存！');
         }}
         onImportJson={handleImportJson}
+        onSyncStarterPack={handleSyncStarterPack}
         onClearAllContent={handleClearAllContent}
         onResetDemo={() => {
           setState(createInitialState());

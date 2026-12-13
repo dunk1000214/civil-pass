@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   Calculator,
   CheckCircle2,
+  CheckSquare,
   Clock,
   HelpCircle,
   Pause,
   Play,
   RotateCcw,
   Shuffle,
+  Square,
   Trash2,
   Unlock,
   Zap
@@ -43,6 +45,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     return picked ? picked.id : null;
   });
   const [hintLevel, setHintLevel] = useState<number>(0);
+  const [selectMode, setSelectMode] = useState<boolean>(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const defaultSeconds = mode === 'skeleton' ? 10 * 60 : 25 * 60;
   const [secondsLeft, setSecondsLeft] = useState<number>(defaultSeconds);
@@ -376,25 +380,56 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               {pool.length > 0 && (
                 <button
                   onClick={() => {
-                    const scopeName =
-                      subjectFilter === 'all' ? '目前顯示的全部' : getSubjectById(subjectFilter).name;
+                    setSelectMode((v) => !v);
+                    setSelectedIds(new Set());
+                  }}
+                  className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer ${
+                    selectMode
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                      : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)]'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5" /> {selectMode ? '取消多選' : '批次刪除'}
+                </button>
+              )}
+            </div>
+
+            {selectMode && pool.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-between gap-2">
+                <button
+                  onClick={() => {
+                    if (selectedIds.size === pool.length) setSelectedIds(new Set());
+                    else setSelectedIds(new Set(pool.map((x) => x.id)));
+                  }}
+                  className="text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer"
+                >
+                  {selectedIds.size === pool.length ? '取消全選' : `全選 (${pool.length})`}
+                </button>
+                <button
+                  disabled={selectedIds.size === 0}
+                  onClick={() => {
+                    const ids = Array.from(selectedIds);
                     if (
-                      window.confirm(`確定要刪除「${scopeName}」的 ${pool.length} 題盲測例題嗎？此操作無法復原。`)
+                      window.confirm(`確定要刪除已勾選的 ${ids.length} 題盲測例題嗎？此操作無法復原。`)
                     ) {
-                      onDeleteExamplesBatch(pool.map((x) => x.id));
+                      onDeleteExamplesBatch(ids);
+                      setSelectedIds(new Set());
+                      setSelectMode(false);
                       setActiveId(null);
                       setHintLevel(0);
                     }
                   }}
-                  className="inline-flex items-center gap-1 text-xs text-[var(--error)] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--error)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> 清空此篩選
+                  <Trash2 className="w-3.5 h-3.5" /> 刪除已選 ({selectedIds.size})
                 </button>
-              )}
-            </div>
+              </div>
+            )}
+
             <div className="space-y-1.5 max-h-[420px] lg:max-h-[540px] overflow-y-auto pr-1">
               {pool.map((ex) => {
                 const isSel = ex.id === activeEx.id;
+                const isChecked = selectedIds.has(ex.id);
                 const dotColor =
                   ex.status === 'mastered'
                     ? 'var(--success)'
@@ -403,29 +438,54 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                       : ex.status === 'hinted'
                         ? 'var(--warning)'
                         : 'var(--muted)';
+                const toggleCheck = () => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(ex.id)) next.delete(ex.id);
+                    else next.add(ex.id);
+                    return next;
+                  });
+                };
                 return (
                   <div
                     key={ex.id}
                     className={`w-full rounded-xl border transition flex items-center justify-between gap-1.5 pr-2 ${
-                      isSel
-                        ? 'bg-[var(--surface)] border-[var(--primary)]'
-                        : 'bg-[var(--bg)] border-[var(--border-subtle)]'
+                      selectMode && isChecked
+                        ? 'bg-[var(--surface)] border-[var(--error)]'
+                        : isSel
+                          ? 'bg-[var(--surface)] border-[var(--primary)]'
+                          : 'bg-[var(--bg)] border-[var(--border-subtle)]'
                     }`}
                   >
                     <button
                       onClick={() => {
-                        setActiveId(ex.id);
-                        setHintLevel(0);
+                        if (selectMode) {
+                          toggleCheck();
+                        } else {
+                          setActiveId(ex.id);
+                          setHintLevel(0);
+                        }
                       }}
                       className="tap-scale flex-1 min-w-0 text-left p-3 flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate">
-                          {ex.exampleLabel}{' '}
-                          <span className="text-xs font-normal text-[var(--muted)]">{ex.pageRef}</span>
-                        </div>
-                        <div className="text-xs text-[var(--muted)] truncate">
-                          {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}
+                      <div className="flex items-center gap-2 min-w-0">
+                        {selectMode && (
+                          <span className="shrink-0">
+                            {isChecked ? (
+                              <CheckSquare className="w-4 h-4 text-[var(--error)]" />
+                            ) : (
+                              <Square className="w-4 h-4 text-[var(--muted)]" />
+                            )}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">
+                            {ex.exampleLabel}{' '}
+                            <span className="text-xs font-normal text-[var(--muted)]">{ex.pageRef}</span>
+                          </div>
+                          <div className="text-xs text-[var(--muted)] truncate">
+                            {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}
+                          </div>
                         </div>
                       </div>
                       <span
@@ -433,22 +493,24 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         style={{ backgroundColor: dotColor }}
                       />
                     </button>
-                    <button
-                      onClick={() => {
-                        if (window.confirm(`確定刪除「${ex.exampleLabel} (${ex.pageRef})」嗎？`)) {
-                          onDeleteExample(ex.id);
-                          if (ex.id === activeEx.id) {
-                            setActiveId(null);
-                            setHintLevel(0);
+                    {!selectMode && (
+                      <button
+                        onClick={() => {
+                          if (window.confirm(`確定刪除「${ex.exampleLabel} (${ex.pageRef})」嗎？`)) {
+                            onDeleteExample(ex.id);
+                            if (ex.id === activeEx.id) {
+                              setActiveId(null);
+                              setHintLevel(0);
+                            }
                           }
-                        }
-                      }}
-                      className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--error)] hover:bg-[var(--card)] transition shrink-0 cursor-pointer"
-                      title="刪除此題"
-                      aria-label="刪除此題"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                        }}
+                        className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--error)] hover:bg-[var(--card)] transition shrink-0 cursor-pointer"
+                        title="刪除此題"
+                        aria-label="刪除此題"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 );
               })}
