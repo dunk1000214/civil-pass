@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Clock,
   HelpCircle,
+  ImagePlus,
   Pause,
   Play,
   RotateCcw,
@@ -13,6 +14,7 @@ import {
   Square,
   Trash2,
   Unlock,
+  X,
   Zap
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
@@ -25,6 +27,7 @@ interface PracticeViewProps {
   initialMode: PracticeMode;
   onRateExample: (exampleId: string, status: ExampleStatus, mode: PracticeMode) => void;
   onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
+  onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCallback?: () => void) => void;
@@ -36,6 +39,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   initialMode,
   onRateExample,
   onChangeExamplesSubject,
+  onUpdateExampleImage,
   onDeleteExample,
   onDeleteExamplesBatch,
   onOpenStopLoss,
@@ -94,6 +98,47 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   );
 
   const activeEx = pool.find((ex) => ex.id === activeId) || pool[0] || null;
+
+  const compressAndAttachImage = (file: File, targetId: string) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 960;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        onUpdateExampleImage(targetId, canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = String(ev.target?.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  useEffect(() => {
+    if (!activeEx) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (['INPUT', 'TEXTAREA'].includes(tag)) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            compressAndAttachImage(file, activeEx.id);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [activeEx]);
 
   const handleModeSwitch = (nextMode: PracticeMode) => {
     setMode(nextMode);
@@ -277,18 +322,62 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
 
             <div className="p-4 sm:p-6 space-y-5">
-              <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
+              <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-3">
                 <div className="text-sm font-medium text-[var(--primary)] leading-snug">
                   {isSkel
                     ? '⚡ 步驟速刷：遮住解答，只需寫出「公式＋參數代換＋步驟」，不用按計算機！'
                     : '🧮 實算到底：遮住解答，按計算機算到最終數值並核對單位！'}
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <span className="text-xl font-bold tracking-tight">{activeEx.exampleLabel}</span>
-                  <span className="text-sm font-semibold px-3 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)]">
-                    講義頁碼：{activeEx.pageRef}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-xl font-bold tracking-tight">{activeEx.exampleLabel}</span>
+                    <span className="text-sm font-semibold px-3 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)]">
+                      講義頁碼：{activeEx.pageRef}
+                    </span>
+                  </div>
+
+                  <label className="tap-scale inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--fg)] cursor-pointer">
+                    <ImagePlus className="w-4 h-4 text-[var(--primary)]" />
+                    {activeEx.questionImage ? '更換題目截圖' : '附題目截圖（下次免翻講義）'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) compressAndAttachImage(f, activeEx.id);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </div>
+
+                {activeEx.questionImage ? (
+                  <div className="relative pt-1 space-y-1.5">
+                    <img
+                      src={activeEx.questionImage}
+                      alt={`${activeEx.exampleLabel} 題目截圖`}
+                      className="w-full max-h-[360px] object-contain rounded-xl border border-[var(--border)] bg-[var(--card)]"
+                    />
+                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                      <span>✓ 已附題目截圖（已自動同步至雲端，手機也能直接看題）</span>
+                      <button
+                        onClick={() => {
+                          if (window.confirm('確定移除這題的題目截圖嗎？')) {
+                            onUpdateExampleImage(activeEx.id, undefined);
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" /> 移除截圖
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-[var(--muted)]">
+                    💡 第一次寫這題時，順手點右邊「附題目截圖」（電腦可直接 <code>Ctrl+V</code> 貼截圖），以後盲測就不用再翻講義找題目！
+                  </div>
+                )}
               </div>
 
               {/* 4-Layer Progressive Hints */}

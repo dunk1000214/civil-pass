@@ -60,7 +60,14 @@ export interface BlindExample {
   status: ExampleStatus;
   lastMode: PracticeMode | null;
   lastPracticed: string | null;
+  questionImage?: string;
   updatedAt?: string;
+}
+
+export interface ExamScoreRecord {
+  id: string;
+  label: string; // e.g., '114年土木技師'
+  scores: Partial<Record<SubjectId, number | null>>;
 }
 
 export interface ConceptStopLossItem {
@@ -77,6 +84,7 @@ export interface UserSettings {
   dailyGoal: number;
   obsidianVault: string;
   obsidianFolder: string;
+  obsidianAutoSubjectFolder?: boolean;
   theme: 'light' | 'dark';
   fontScale: FontScale;
 }
@@ -87,6 +95,7 @@ export interface WorkbenchState {
   settings: UserSettings;
   exemptSubjects: Partial<Record<SubjectId, boolean>>;
   scores: Record<SubjectId, number>;
+  scoreHistory?: ExamScoreRecord[];
   chapterMastery: Record<string, MasteryLevel>;
   cards: StudyCard[];
   examples: BlindExample[];

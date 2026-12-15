@@ -92,19 +92,27 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
     // Keep rawText intact so the user can immediately switch to "一鍵進 Obsidian" without re-pasting!
   };
 
+  const baseFolder = (settings.obsidianFolder || '').trim().replace(/^\/+|\/+$/g, '');
+  const useSubjectSubfolder = settings.obsidianAutoSubjectFolder !== false;
+  const effectiveObsidianFolder = useSubjectSubfolder
+    ? baseFolder
+      ? `${baseFolder}/${detectedSub.name}`
+      : detectedSub.name
+    : baseFolder;
+
   const handleWriteObsidian = () => {
     if (!parsed.cleanMd) return;
     const res = triggerObsidianWrite(
       parsed.chapterTitle,
       parsed.cleanMd,
       settings.obsidianVault,
-      settings.obsidianFolder
+      effectiveObsidianFolder
     );
     setObsidianExported(true);
     if (res.mode === 'clipboard_fallback') {
-      onNotify('本章字數較長，已自動複製全文並開啟 Obsidian 建新檔，直接貼上即可！');
+      onNotify(`本章字數較長，已複製全文並開啟 Obsidian（${effectiveObsidianFolder || '根目錄'}），直接貼上即可！`);
     } else {
-      onNotify('已呼叫 Obsidian 建立筆記！');
+      onNotify(`已呼叫 Obsidian 寫入至「${effectiveObsidianFolder || '根目錄'}」！`);
     }
   };
 
@@ -115,9 +123,9 @@ export const ConvertView: React.FC<ConvertViewProps> = ({
     setOutTab('assets');
   };
 
-  const vaultLabel = settings.obsidianVault
-    ? `Vault：${settings.obsidianVault}${settings.obsidianFolder ? ` / ${settings.obsidianFolder}` : ''}`
-    : `預設 Vault${settings.obsidianFolder ? ` / ${settings.obsidianFolder}` : ''}（可在設定自訂）`;
+  const vaultLabel = `${settings.obsidianVault ? `Vault：${settings.obsidianVault}` : '預設 Vault'}${
+    effectiveObsidianFolder ? ` ／ ${effectiveObsidianFolder}` : ''
+  }`;
 
   return (
     <div className="space-y-4">

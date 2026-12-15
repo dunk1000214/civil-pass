@@ -37,6 +37,7 @@ import { getCurrentUser, pullCloudState, pushCloudState } from './lib/supabase';
 import {
   BlindExample,
   CardType,
+  ExamScoreRecord,
   ExampleStatus,
   MasteryLevel,
   PracticeMode,
@@ -350,6 +351,35 @@ export default function App() {
     );
   };
 
+  const handleUpdateExampleImage = (exampleId: string, imageData: string | undefined) => {
+    const now = new Date().toISOString();
+    updateState((prev) => ({
+      ...prev,
+      examples: prev.examples.map((ex) =>
+        ex.id === exampleId ? { ...ex, questionImage: imageData, updatedAt: now } : ex
+      )
+    }));
+    showNotice(imageData ? '已附加題目截圖並同步，下次盲測免翻講義！' : '已移除題目截圖');
+  };
+
+  const handleUpdateScoreHistory = (nextHistory: ExamScoreRecord[]) => {
+    const latest = nextHistory[0];
+    updateState((prev) => {
+      const nextScores = { ...prev.scores };
+      if (latest) {
+        (Object.keys(nextScores) as SubjectId[]).forEach((subId) => {
+          const val = latest.scores[subId];
+          nextScores[subId] = typeof val === 'number' ? val : 0;
+        });
+      }
+      return {
+        ...prev,
+        scores: nextScores,
+        scoreHistory: nextHistory
+      };
+    });
+  };
+
   const handleDeleteCard = (cardId: string) => {
     updateState((prev) => ({
       ...prev,
@@ -656,6 +686,7 @@ export default function App() {
             initialMode={practiceModePreset}
             onRateExample={handleRateExample}
             onChangeExamplesSubject={handleChangeExamplesSubject}
+            onUpdateExampleImage={handleUpdateExampleImage}
             onDeleteExample={handleDeleteExample}
             onDeleteExamplesBatch={handleDeleteExamplesBatch}
             onOpenStopLoss={(subjectId, source, afterCb) =>
@@ -702,12 +733,7 @@ export default function App() {
         {activeTab === 'subjects' && (
           <SubjectsView
             state={state}
-            onUpdateScore={(subjectId, score) =>
-              updateState((prev) => ({
-                ...prev,
-                scores: { ...prev.scores, [subjectId]: score }
-              }))
-            }
+            onUpdateScoreHistory={handleUpdateScoreHistory}
             onToggleExempt={(subjectId, exempt) =>
               updateState((prev) => ({
                 ...prev,

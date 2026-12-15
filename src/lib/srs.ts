@@ -42,6 +42,7 @@ export function createInitialState(): WorkbenchState {
       dailyGoal: 3,
       obsidianVault: '',
       obsidianFolder: '土木技師',
+      obsidianAutoSubjectFolder: true,
       theme: 'light',
       fontScale: 'normal'
     },
@@ -56,6 +57,20 @@ export function createInitialState(): WorkbenchState {
       construction: 40,
       management: 0
     },
+    scoreHistory: [
+      {
+        id: 'year_latest',
+        label: '最近一次考績',
+        scores: {
+          struct_analysis: 50,
+          struct_design: 45,
+          geotech: 55,
+          surveying: 45,
+          construction: 40,
+          management: null
+        }
+      }
+    ],
     chapterMastery,
     cards: [...quickWinCards, ...ch8Cards],
     examples: [...ch8Examples, ...rearExamples],
@@ -79,12 +94,25 @@ export function createInitialState(): WorkbenchState {
 export function normalizeState(raw: WorkbenchState): WorkbenchState {
   const today = todayISO();
   const base = createInitialState();
+  const mergedScores = { ...base.scores, ...(raw.scores || {}) };
+  const mergedHistory =
+    Array.isArray(raw.scoreHistory) && raw.scoreHistory.length > 0
+      ? raw.scoreHistory
+      : [
+          {
+            id: 'year_latest',
+            label: '最近一次考績',
+            scores: { ...mergedScores }
+          }
+        ];
+
   const merged: WorkbenchState = {
     ...base,
     ...raw,
     settings: { ...base.settings, ...(raw.settings || {}) },
     exemptSubjects: { ...base.exemptSubjects, ...(raw.exemptSubjects || {}) },
-    scores: { ...base.scores, ...(raw.scores || {}) },
+    scores: mergedScores,
+    scoreHistory: mergedHistory,
     chapterMastery: { ...base.chapterMastery, ...(raw.chapterMastery || {}) },
     weeklyPracticeRatio: raw.weeklyPracticeRatio || base.weeklyPracticeRatio,
     activityLog: raw.activityLog || base.activityLog,
@@ -244,6 +272,7 @@ export function mergeWorkbenchStates(
     settings: preferLocalMeta ? local.settings : cloud.settings,
     exemptSubjects: preferLocalMeta ? local.exemptSubjects : cloud.exemptSubjects,
     scores: preferLocalMeta ? local.scores : cloud.scores,
+    scoreHistory: preferLocalMeta ? local.scoreHistory : cloud.scoreHistory,
     chapterMastery,
     cards: Array.from(cardMap.values()),
     examples: Array.from(exampleMap.values()),

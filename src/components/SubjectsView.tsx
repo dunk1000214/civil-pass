@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { SUBJECTS } from '../data/subjects';
-import { MasteryLevel, SubjectId, WorkbenchState } from '../types';
+import { ExamScoreRecord, MasteryLevel, SubjectId, WorkbenchState } from '../types';
 
 interface SubjectsViewProps {
   state: WorkbenchState;
-  onUpdateScore: (subjectId: SubjectId, score: number) => void;
+  onUpdateScoreHistory: (nextHistory: ExamScoreRecord[]) => void;
   onToggleExempt: (subjectId: SubjectId, exempt: boolean) => void;
   onCycleMastery: (key: string) => void;
 }
@@ -24,33 +24,111 @@ const MASTERY_COLORS: Record<MasteryLevel, string> = {
 
 export const SubjectsView: React.FC<SubjectsViewProps> = ({
   state,
-  onUpdateScore,
+  onUpdateScoreHistory,
   onToggleExempt,
   onCycleMastery
 }) => {
   const [expanded, setExpanded] = useState<SubjectId | null>('struct_design');
+  const history: ExamScoreRecord[] =
+    state.scoreHistory && state.scoreHistory.length > 0
+      ? state.scoreHistory
+      : [{ id: 'year_latest', label: '最近一次考績', scores: { ...state.scores } }];
+
+  const [activeRecordId, setActiveRecordId] = useState<string>(history[0].id);
+  const currentRecord = history.find((r) => r.id === activeRecordId) || history[0];
 
   const activeSubjects = SUBJECTS.filter((s) => !state.exemptSubjects[s.id]);
   const targetTotal = activeSubjects.length * 60;
-  const totalScore = activeSubjects.reduce((sum, s) => sum + Number(state.scores[s.id] || 0), 0);
+
+  const getRecordScore = (rec: ExamScoreRecord, subId: SubjectId): number | null => {
+    const val = rec.scores[subId];
+    return typeof val === 'number' && !Number.isNaN(val) ? val : null;
+  };
+
+  const totalScore = activeSubjects.reduce(
+    (sum, s) => sum + (getRecordScore(currentRecord, s.id) ?? 0),
+    0
+  );
   const avg = activeSubjects.length ? totalScore / activeSubjects.length : 0;
   const gap = Math.max(0, targetTotal - totalScore);
 
+  const handleScoreInput = (subId: SubjectId, rawValue: string) => {
+    // Allow deleting completely to empty; strip non-digits and leading zeros (no more "051")
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    let nextVal: number | null = null;
+    if (digitsOnly !== '') {
+      const parsed = parseInt(digitsOnly, 10);
+      nextVal = Math.min(100, Math.max(0, parsed));
+    }
+    const nextHistory = history.map((rec) =>
+      rec.id === currentRecord.id
+        ? { ...rec, scores: { ...rec.scores, [subId]: nextVal } }
+        : rec
+    );
+    onUpdateScoreHistory(nextHistory);
+  };
+
+  const handleRenameRecord = (label: string) => {
+    const nextHistory = history.map((rec) =>
+      rec.id === currentRecord.id ? { ...rec, label } : rec
+    );
+    onUpdateScoreHistory(nextHistory);
+  };
+
+  const handleAddYear = () => {
+    const defaultLabel = window.prompt(
+      '請輸入要記錄的考試年度名稱（例：114年、113年、112年）：',
+      `第 ${history.length + 1} 次考績`
+    );
+    if (!defaultLabel || !defaultLabel.trim()) return;
+    const newRec: ExamScoreRecord = {
+      id: `yr_${Date.now()}`,
+      label: defaultLabel.trim(),
+      scores: {
+        struct_analysis: null,
+        struct_design: null,
+        geotech: null,
+        surveying: null,
+        construction: null,
+        management: null
+      }
+    };
+    onUpdateScoreHistory([...history, newRec]);
+    setActiveRecordId(newRec.id);
+  };
+
+  const handleDeleteYear = (id: string) => {
+    if (history.length <= 1) return;
+    const target = history.find((r) => r.id === id);
+    if (!window.confirm(`確定要刪除「${target?.label || '此筆'}」的成績紀錄嗎？`)) return;
+    const next = history.filter((r) => r.id !== id);
+    onUpdateScoreHistory(next);
+    if (activeRecordId === id && next[0]) setActiveRecordId(next[0].id);
+  };
+
+  // Compute multi-year average per subject when >= 2 records exist
+  const getMultiYearAvg = (subId: SubjectId): number | null => {
+    const vals = history
+      .map((r) => getRecordScore(r, subId))
+      .filter((v): v is number => v !== null);
+    if (vals.length < 2) return null;
+    return vals.reduce((a, b) => a + b, 0) / vals.length;
+  };
+
   return (
     <div className="space-y-5">
-      {/* Scores & Exempt Toggle */}
+      {/* Multi-Year Scores & Exempt Toggle */}
       <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">應考科目診斷與免試設定</h2>
+            <h2 className="text-base font-bold">歷年成績診斷與免試設定</h2>
             <p className="text-xs text-[var(--muted)] mt-0.5">
-              勾選「免試」後會自動從每日菜單、閃卡與平均計算中排除（預設營建管理免試，共考 {activeSubjects.length}{' '}
-              科、目標總分 {targetTotal} 分）。
+              建議記錄<strong>近 3 次</strong>成績（第一筆會作為首頁優先搶分依據），一眼看出長期偏弱的科目。
             </p>
           </div>
           <div className="flex items-center gap-4 text-right">
             <div>
-              <div className="text-xs text-[var(--muted)]">{activeSubjects.length} 科平均</div>
+              <div className="text-xs text-[var(--muted)]">本次 {activeSubjects.length} 科平均</div>
               <div
                 className={`text-xl font-bold tabular-nums ${
                   avg >= 60 ? 'text-[var(--success)]' : 'text-[var(--primary)]'
@@ -68,10 +146,62 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
           </div>
         </div>
 
+        {/* Year Switcher Tabs */}
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-subtle)]">
+          {history.map((rec, idx) => {
+            const isSel = rec.id === currentRecord.id;
+            return (
+              <button
+                key={rec.id}
+                onClick={() => setActiveRecordId(rec.id)}
+                className={`tap-scale px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                  isSel
+                    ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                    : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]'
+                }`}
+              >
+                {rec.label}
+                {idx === 0 ? '（最新）' : ''}
+              </button>
+            );
+          })}
+          <button
+            onClick={handleAddYear}
+            className="tap-scale inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-dashed border-[var(--primary)] text-xs font-semibold text-[var(--primary)] cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> 新增年度
+          </button>
+        </div>
+
+        {/* Current Record Name Edit & Delete */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+          <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+            <span className="text-xs text-[var(--muted)] shrink-0">紀錄名稱：</span>
+            <input
+              type="text"
+              value={currentRecord.label}
+              onChange={(e) => handleRenameRecord(e.target.value)}
+              placeholder="例：114年土木技師"
+              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)]"
+            />
+          </div>
+          {history.length > 1 && (
+            <button
+              onClick={() => handleDeleteYear(currentRecord.id)}
+              className="inline-flex items-center gap-1 text-xs text-[var(--error)] hover:underline cursor-pointer shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> 刪除此年度
+            </button>
+          )}
+        </div>
+
+        {/* Subject Score Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {SUBJECTS.map((sub) => {
             const isExempt = !!state.exemptSubjects[sub.id];
-            const score = Number(state.scores[sub.id] || 0);
+            const rawScore = getRecordScore(currentRecord, sub.id);
+            const numericScore = rawScore ?? 0;
+            const multiAvg = getMultiYearAvg(sub.id);
             const cardCount = state.cards.filter((c) => c.subjectId === sub.id).length;
             const exCount = state.examples.filter((e) => e.subjectId === sub.id).length;
 
@@ -90,10 +220,15 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: sub.accentHex }}
                     />
-                    <span className="text-sm font-semibold">{sub.name}</span>
+                    <span className="text-sm font-bold">{sub.name}</span>
                     {isExempt && (
                       <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]">
                         已免試
+                      </span>
+                    )}
+                    {!isExempt && multiAvg !== null && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted)] tabular-nums">
+                        歷年均 {multiAvg.toFixed(1)}
                       </span>
                     )}
                   </div>
@@ -102,7 +237,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                       type="checkbox"
                       checked={isExempt}
                       onChange={(e) => onToggleExempt(sub.id, e.target.checked)}
-                      className="accent-[var(--primary)]"
+                      className="w-4 h-4 accent-[var(--primary)]"
                     />
                     免試
                   </label>
@@ -115,7 +250,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                         <div
                           className="h-full rounded-full transition-all"
                           style={{
-                            width: `${Math.min(100, Math.max(0, score))}%`,
+                            width: `${Math.min(100, Math.max(0, numericScore))}%`,
                             backgroundColor: sub.accentHex
                           }}
                         />
@@ -127,25 +262,22 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                       </div>
                       <div className="flex items-center gap-1">
                         <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={score}
-                          onChange={(e) =>
-                            onUpdateScore(
-                              sub.id,
-                              Math.min(100, Math.max(0, Number(e.target.value) || 0))
-                            )
-                          }
-                          className="w-16 px-2 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-right text-sm font-semibold tabular-nums"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={3}
+                          placeholder="--"
+                          value={rawScore === null ? '' : String(rawScore)}
+                          onChange={(e) => handleScoreInput(sub.id, e.target.value)}
+                          className="w-16 px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-right text-sm font-bold tabular-nums"
                         />
                         <span className="text-xs text-[var(--muted)]">分</span>
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                      <span>{sub.desc}</span>
-                      <span>
-                        {cardCount} 卡・{exCount} 盲測題
+                      <span className="truncate">{sub.desc}</span>
+                      <span className="shrink-0 ml-2">
+                        {cardCount} 卡・{exCount} 盲測
                       </span>
                     </div>
                   </>
@@ -158,12 +290,61 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
             );
           })}
         </div>
+
+        {/* Multi-Year Comparison Table (shown when user has >= 2 years) */}
+        {history.length >= 2 && (
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+            <div className="text-xs font-semibold text-[var(--muted)]">歷年分數對照一覽</div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[var(--muted)]">
+                    <th className="py-2 pr-3 font-medium">科目</th>
+                    {history.map((r) => (
+                      <th key={r.id} className="py-2 px-2 text-right font-medium whitespace-nowrap">
+                        {r.label}
+                      </th>
+                    ))}
+                    <th className="py-2 pl-2 text-right font-semibold text-[var(--fg)] whitespace-nowrap">
+                      歷年平均
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeSubjects.map((sub) => {
+                    const mAvg = getMultiYearAvg(sub.id);
+                    return (
+                      <tr key={sub.id} className="border-b border-[var(--border-subtle)]">
+                        <td className="py-2 pr-3 font-medium whitespace-nowrap">{sub.name}</td>
+                        {history.map((r) => {
+                          const v = getRecordScore(r, sub.id);
+                          return (
+                            <td key={r.id} className="py-2 px-2 text-right tabular-nums">
+                              {v === null ? '—' : v}
+                            </td>
+                          );
+                        })}
+                        <td
+                          className={`py-2 pl-2 text-right font-bold tabular-nums ${
+                            mAvg !== null && mAvg < 50 ? 'text-[var(--warning)]' : ''
+                          }`}
+                        >
+                          {mAvg === null ? '—' : mAvg.toFixed(1)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* High-Yield Syllabus Tree */}
       <section className="space-y-3">
         <div>
-          <h2 className="text-base font-semibold">應考科目高頻章節掌握度</h2>
+          <h2 className="text-base font-bold">應考科目高頻章節掌握度</h2>
           <p className="text-xs text-[var(--muted)]">
             點擊右側標籤切換「生疏 → 略懂 → 熟練」，一眼揪出哪些後段章節還沒餵進 NotebookLM。
           </p>
@@ -198,11 +379,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                   </div>
                   <div className="flex items-center gap-3 shrink-0 text-xs text-[var(--muted)]">
                     <span className="tabular-nums">掌握度 {pct}%</span>
-                    {isOpen ? (
-                      <ChevronUp className="w-4 h-4" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4" />
-                    )}
+                    {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </div>
                 </button>
 

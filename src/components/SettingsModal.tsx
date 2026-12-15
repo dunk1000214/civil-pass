@@ -28,6 +28,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [dailyGoal, setDailyGoal] = useState(state.settings.dailyGoal);
   const [obsidianVault, setObsidianVault] = useState(state.settings.obsidianVault);
   const [obsidianFolder, setObsidianFolder] = useState(state.settings.obsidianFolder);
+  const [autoSubjectFolder, setAutoSubjectFolder] = useState(
+    state.settings.obsidianAutoSubjectFolder !== false
+  );
   const [theme, setTheme] = useState<'light' | 'dark'>(state.settings.theme);
 
   if (!open) return null;
@@ -95,11 +98,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div>
               <label className="block text-xs text-[var(--muted)] mb-1">每日最低達標點數</label>
               <input
-                type="number"
-                min={1}
-                max={50}
-                value={dailyGoal}
-                onChange={(e) => setDailyGoal(Math.max(1, Math.min(50, Number(e.target.value) || 3)))}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={dailyGoal === 0 ? '' : String(dailyGoal)}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '');
+                  if (!digits) setDailyGoal(0);
+                  else setDailyGoal(Math.min(50, parseInt(digits, 10)));
+                }}
+                onBlur={() => {
+                  if (dailyGoal < 1) setDailyGoal(3);
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
@@ -120,15 +130,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs text-[var(--muted)] mb-1">預設資料夾（選填）</label>
+              <label className="block text-xs text-[var(--muted)] mb-1">主資料夾路徑（選填）</label>
               <input
                 type="text"
                 value={obsidianFolder}
                 onChange={(e) => setObsidianFolder(e.target.value)}
-                placeholder="例：土木技師/解題SOP"
+                placeholder="例：土木技師"
                 className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
+            <label className="flex items-center gap-2 text-xs text-[var(--fg)] cursor-pointer select-none pt-0.5">
+              <input
+                type="checkbox"
+                checked={autoSubjectFolder}
+                onChange={(e) => setAutoSubjectFolder(e.target.checked)}
+                className="w-4 h-4 accent-[var(--primary)]"
+              />
+              <span>自動依科目建立子資料夾（例：{obsidianFolder.trim() || '根目錄'}/結構設計）</span>
+            </label>
           </div>
 
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
@@ -205,9 +224,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={() => {
               onSaveSettings({
                 examDate,
-                dailyGoal,
+                dailyGoal: Math.max(1, dailyGoal || 3),
                 obsidianVault: obsidianVault.trim(),
                 obsidianFolder: obsidianFolder.trim(),
+                obsidianAutoSubjectFolder: autoSubjectFolder,
                 theme,
                 fontScale: 'normal'
               });
