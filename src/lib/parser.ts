@@ -33,6 +33,12 @@ export function convertRawToObsidianMd(rawText: string): string {
     return `$${inner.trim()}$`;
   });
 
+  // Strip NotebookLM source citations like [1], [11-14], [3, 13, 17] without touching \sqrt[3]{...} or links
+  text = text.replace(
+    /(?<!\\sqrt)(?<!\\)[ \t]*[\[［]\s*\d+(?:\s*[-–—,，]\s*\d+)*\s*[\]］](?!\()/g,
+    ''
+  );
+
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
