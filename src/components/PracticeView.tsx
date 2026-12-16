@@ -18,14 +18,20 @@ import {
   Zap
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
-import { pickSmartExample } from '../lib/srs';
-import { ExampleStatus, PracticeMode, SubjectId, WorkbenchState } from '../types';
+import { daysUntil, todayISO } from '../lib/date';
+import { isExampleDue, pickSmartExample, previewExampleSchedule } from '../lib/srs';
+import { PracticeMode, SubjectId, WorkbenchState } from '../types';
 import { RichContent } from './RichContent';
 
 interface PracticeViewProps {
   state: WorkbenchState;
   initialMode: PracticeMode;
-  onRateExample: (exampleId: string, status: ExampleStatus, mode: PracticeMode) => void;
+  onRateExample: (
+    exampleId: string,
+    maxHintLevel: number,
+    failed: boolean,
+    mode: PracticeMode
+  ) => void;
   onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onDeleteExample: (exampleId: string) => void;
@@ -51,7 +57,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     const picked = pickSmartExample(state.examples, state.exemptSubjects, 'all', null, true);
     return picked ? picked.id : null;
   });
-  const [hintLevel, setHintLevel] = useState<number>(0);
+  const [hintLevel, setHintLevel] = useState<number>(0); // 0..4 max hint layer opened
+  const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
@@ -156,6 +163,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     );
     setActiveId(picked ? picked.id : null);
     setHintLevel(0);
+    setAnswerRevealed(false);
     setTimerRunning(false);
     setSecondsLeft(mode === 'skeleton' ? 10 * 60 : 25 * 60);
   };
@@ -382,8 +390,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
               {/* 4-Layer Progressive Hints */}
               <div className="space-y-2.5">
-                <div className="text-sm font-semibold text-[var(--muted)]">
-                  卡住時依序剝開提示（不要直接偷看解答）：
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-semibold text-[var(--muted)]">
+                    卡住時依序剝開提示（系統會依展開層數自動安排下次複習）：
+                  </div>
+                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)]">
+                    {hintLevel === 0 ? '未展開提示（最熟）' : `已展開至第 ${hintLevel} 層`}
+                  </span>
                 </div>
 
                 {[
@@ -414,13 +427,6 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     label: '第 4 層・考場避雷檢核',
                     content: activeEx.hint4Trap,
                     accent: 'var(--warning)'
-                  },
-                  {
-                    lv: 5,
-                    btn: '寫完了！核對題目簡述與最終答案',
-                    label: '題目簡述與最終答案核對',
-                    content: activeEx.summaryAndAnswer,
-                    accent: 'var(--success)'
                   }
                 ].map((h) => (
                   <div key={h.lv} className="rounded-xl border border-[var(--border)] overflow-hidden">
@@ -437,11 +443,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         className="tap-scale w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium hover:bg-[var(--surface)] transition flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <span className="inline-flex items-center gap-2">
-                          {h.lv === 5 ? (
-                            <CheckCircle2 className="w-4 h-4 text-[var(--success)] shrink-0" />
-                          ) : (
-                            <Unlock className="w-4 h-4 text-[var(--muted)] shrink-0" />
-                          )}
+                          <Unlock className="w-4 h-4 text-[var(--muted)] shrink-0" />
                           {h.btn}
                         </span>
                         <span className="text-xs text-[var(--muted)] shrink-0">展開</span>
@@ -449,44 +451,70 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     )}
                   </div>
                 ))}
-              </div>
 
-              {/* Self-Rating */}
-              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
-                <div className="text-sm text-[var(--muted)]">記錄本次結果：</div>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    onClick={() => {
-                      onRateExample(activeEx.id, 'stuck', mode);
-                      handleDrawNext();
-                    }}
-                    className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--error)] text-center cursor-pointer"
-                  >
-                    <div className="text-sm font-bold text-[var(--error)]">卡住</div>
-                    <div className="text-xs text-[var(--muted)] mt-0.5">優先重抽</div>
-                  </button>
-                  <button
-                    onClick={() => {
-                      onRateExample(activeEx.id, 'hinted', mode);
-                      handleDrawNext();
-                    }}
-                    className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--warning)] text-center cursor-pointer"
-                  >
-                    <div className="text-sm font-bold text-[var(--warning)]">靠提示</div>
-                    <div className="text-xs text-[var(--muted)] mt-0.5">幾天重測</div>
-                  </button>
-                  <button
-                    onClick={() => {
-                      onRateExample(activeEx.id, 'mastered', mode);
-                      handleDrawNext();
-                    }}
-                    className="tap-scale min-h-[56px] p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--success)] text-center cursor-pointer"
-                  >
-                    <div className="text-sm font-bold text-[var(--success)]">獨立掌握</div>
-                    <div className="text-xs text-[var(--muted)] mt-0.5">移出盲池</div>
-                  </button>
+                {/* Independent Final Answer Check (does NOT affect hintLevel!) */}
+                <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+                  {answerRevealed ? (
+                    <div className="card-reveal p-4 bg-[var(--surface)] space-y-1.5">
+                      <div className="text-xs font-bold text-[var(--success)]">
+                        題目簡述與最終答案核對（核對答案不計入提示層數）
+                      </div>
+                      <RichContent content={activeEx.summaryAndAnswer} className="text-base" />
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setAnswerRevealed(true)}
+                      className="tap-scale w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium hover:bg-[var(--surface)] transition flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[var(--success)] shrink-0" />
+                        寫完了！核對題目簡述與最終答案
+                      </span>
+                      <span className="text-xs text-[var(--muted)] shrink-0">核對</span>
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {/* Automatic Hint-Layer SRS Completion */}
+              {(() => {
+                const solvedSched = previewExampleSchedule(activeEx, hintLevel, false);
+                const failedSched = previewExampleSchedule(activeEx, hintLevel, true);
+                return (
+                  <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        onClick={() => {
+                          onRateExample(activeEx.id, hintLevel, false, mode);
+                          handleDrawNext();
+                        }}
+                        className="tap-scale sm:col-span-2 min-h-[58px] px-4 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-center cursor-pointer shadow-sm"
+                      >
+                        <div className="text-sm sm:text-base font-bold">
+                          {hintLevel >= 4 ? '看懂了，記錄並跳下一題' : '解出來了！進入下一題'}
+                        </div>
+                        <div className="text-xs opacity-90 mt-0.5">
+                          {solvedSched.familiarityLabel} → {solvedSched.label}
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          onRateExample(activeEx.id, hintLevel, true, mode);
+                          handleDrawNext();
+                        }}
+                        className="tap-scale min-h-[58px] px-3 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--error)] text-center cursor-pointer"
+                      >
+                        <div className="text-sm font-bold text-[var(--error)]">還是不會／算錯</div>
+                        <div className="text-xs text-[var(--muted)] mt-0.5">{failedSched.label}</div>
+                      </button>
+                    </div>
+                    <div className="text-xs text-[var(--muted)]">
+                      💡 獨立解出的題目不會永久移除，系統會拉長間隔（7→14→25天…）到期自動再抽出來防遺忘。
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -576,6 +604,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         setSelectMode(false);
                         setActiveId(null);
                         setHintLevel(0);
+                        setAnswerRevealed(false);
                       }
                     }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--error)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
@@ -590,6 +619,15 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               {displayedPool.map((ex) => {
                 const isSel = ex.id === activeEx.id;
                 const isChecked = selectedIds.has(ex.id);
+                const today = todayISO();
+                const dueNow = isExampleDue(ex, today);
+                const daysLeft = ex.dueDate ? daysUntil(ex.dueDate) : 0;
+                const dueLabel =
+                  ex.status === 'untested'
+                    ? '未測'
+                    : dueNow
+                      ? '待複習'
+                      : `${daysLeft}天後`;
                 const dotColor =
                   ex.status === 'mastered'
                     ? 'var(--success)'
@@ -624,6 +662,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         } else {
                           setActiveId(ex.id);
                           setHintLevel(0);
+                          setAnswerRevealed(false);
                         }
                       }}
                       className="tap-scale flex-1 min-w-0 text-left p-3 flex items-center justify-between gap-2 cursor-pointer"
@@ -648,10 +687,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                           </div>
                         </div>
                       </div>
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: dotColor }}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] text-[var(--muted)]">{dueLabel}</span>
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: dotColor }}
+                        />
+                      </div>
                     </button>
                     {!selectMode && (
                       <button
@@ -661,6 +703,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                             if (ex.id === activeEx.id) {
                               setActiveId(null);
                               setHintLevel(0);
+                              setAnswerRevealed(false);
                             }
                           }
                         }}

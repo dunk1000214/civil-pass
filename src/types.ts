@@ -60,6 +60,10 @@ export interface BlindExample {
   status: ExampleStatus;
   lastMode: PracticeMode | null;
   lastPracticed: string | null;
+  dueDate?: string; // YYYY-MM-DD, next scheduled blind review date
+  interval?: number; // days until next review
+  reps?: number; // consecutive successful recalls
+  lastHintLevel?: number; // 0..4 max hint layer opened on last attempt
   questionImage?: string;
   updatedAt?: string;
 }

@@ -374,6 +374,93 @@ export function computeStreak(activityLog: Record<string, number>): number {
   return streak;
 }
 
+export interface ExampleSchedulePreview {
+  status: BlindExample['status'];
+  days: number;
+  nextReps: number;
+  label: string;
+  familiarityLabel: string;
+}
+
+/**
+ * Computes next blind-practice review interval based on how many hint layers (0..4)
+ * were opened before solving, or resets to priority re-draw if failed.
+ * Even 0-hint mastered questions stay on a spaced schedule (7d -> 14d -> 25d -> ... max 60d)
+ * so they automatically return later instead of disappearing forever.
+ */
+export function previewExampleSchedule(
+  ex: BlindExample,
+  maxHintLevel: number,
+  failed = false
+): ExampleSchedulePreview {
+  if (failed) {
+    return {
+      status: 'stuck',
+      days: 0,
+      nextReps: 0,
+      label: '今天優先重抽',
+      familiarityLabel: '卡住待突破'
+    };
+  }
+  const lv = Math.max(0, Math.min(4, maxHintLevel));
+  const reps = ex.reps || 0;
+  if (lv === 0) {
+    const days =
+      reps === 0 ? 7 : reps === 1 ? 14 : Math.min(60, Math.round((ex.interval || 14) * 1.8));
+    return {
+      status: 'mastered',
+      days,
+      nextReps: reps + 1,
+      label: `${days} 天後複習`,
+      familiarityLabel: '0 層提示・最熟'
+    };
+  }
+  if (lv === 1) {
+    const days = reps === 0 ? 4 : Math.min(30, Math.round((ex.interval || 4) * 1.5));
+    return {
+      status: 'hinted',
+      days,
+      nextReps: reps + 1,
+      label: `${days} 天後複習`,
+      familiarityLabel: '展開至第 1 層'
+    };
+  }
+  if (lv === 2) {
+    return {
+      status: 'hinted',
+      days: 2,
+      nextReps: 1,
+      label: '2 天後複習',
+      familiarityLabel: '展開至第 2 層'
+    };
+  }
+  if (lv === 3) {
+    return {
+      status: 'stuck',
+      days: 1,
+      nextReps: 0,
+      label: '明天重測',
+      familiarityLabel: '展開至第 3 層'
+    };
+  }
+  return {
+    status: 'stuck',
+    days: 0,
+    nextReps: 0,
+    label: '今天優先重抽',
+    familiarityLabel: '全部展開・完全不熟'
+  };
+}
+
+export function isExampleDue(ex: BlindExample, today: string = todayISO()): boolean {
+  if (ex.dueDate) return ex.dueDate <= today;
+  // Backward compatibility for older mastered examples that didn't have dueDate yet
+  if (ex.status === 'mastered' && ex.lastPracticed) {
+    return addDaysISO(ex.lastPracticed, 7) <= today;
+  }
+  return true;
+}
+
 export function pickSmartExample(
   examples: BlindExample[],
   exemptSubjects: Partial<Record<SubjectId, boolean>>,
@@ -381,19 +468,30 @@ export function pickSmartExample(
   currentId: string | null,
   preferRear = true
 ): BlindExample | null {
-  let pool = examples.filter(
+  const allPool = examples.filter(
     (ex) =>
       !exemptSubjects[ex.subjectId] &&
       (subjectFilter === 'all' || ex.subjectId === subjectFilter)
   );
-  if (pool.length === 0) return null;
-  const notMastered = pool.filter((ex) => ex.status !== 'mastered');
-  if (notMastered.length > 0) pool = notMastered;
+  if (allPool.length === 0) return null;
+
+  const today = todayISO();
+  const duePool = allPool.filter((ex) => isExampleDue(ex, today));
+  // If due examples exist, draw from them; otherwise fall back to earliest-due examples
+  let pool = duePool;
+  if (pool.length === 0) {
+    const sorted = [...allPool].sort((a, b) =>
+      (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31')
+    );
+    pool = sorted.slice(0, Math.min(5, sorted.length));
+  }
 
   const weighted: BlindExample[] = [];
   pool.forEach((ex) => {
     let w = 1;
-    if (ex.status === 'stuck') w += 3;
+    if (ex.status === 'stuck') w += 4;
+    else if (ex.status === 'hinted') w += 2;
+    if ((ex.lastHintLevel || 0) >= 3) w += 2;
     if (preferRear && ex.typeIndex > ex.totalTypes / 2) w += 3;
     if (ex.id === currentId && pool.length > 1) w = 0;
     for (let i = 0; i < w; i++) weighted.push(ex);

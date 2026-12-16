@@ -26,10 +26,12 @@ import { addDaysISO, daysUntil, todayISO } from './lib/date';
 import {
   computeStreak,
   createInitialState,
+  isExampleDue,
   loadLocalState,
   mergeStarterPackIntoState,
   mergeWorkbenchStates,
   normalizeState,
+  previewExampleSchedule,
   previewNextInterval,
   saveLocalState
 } from './lib/srs';
@@ -38,7 +40,6 @@ import {
   BlindExample,
   CardType,
   ExamScoreRecord,
-  ExampleStatus,
   MasteryLevel,
   PracticeMode,
   StudyCard,
@@ -261,32 +262,51 @@ export default function App() {
     }
   };
 
-  const handleRateExample = (exampleId: string, status: ExampleStatus, mode: PracticeMode) => {
+  const handleRateExample = (
+    exampleId: string,
+    maxHintLevel: number,
+    failed: boolean,
+    mode: PracticeMode
+  ) => {
     const today = todayISO();
-    updateState((prev) => ({
-      ...prev,
-      examples: prev.examples.map((ex) =>
-        ex.id === exampleId ? { ...ex, status, lastMode: mode, lastPracticed: today } : ex
-      ),
-      activityLog: {
-        ...prev.activityLog,
-        [today]: (prev.activityLog[today] || 0) + (mode === 'fullcalc' ? 3 : 2)
-      },
-      todayTasksDone: {
-        ...prev.todayTasksDone,
-        date: today,
-        blindExCount: prev.todayTasksDone.blindExCount + 1
-      },
-      weeklyPracticeRatio: {
-        skeletonCount: prev.weeklyPracticeRatio.skeletonCount + (mode === 'skeleton' ? 1 : 0),
-        fullCalcCount: prev.weeklyPracticeRatio.fullCalcCount + (mode === 'fullcalc' ? 1 : 0)
-      }
-    }));
-    showNotice(
-      mode === 'fullcalc'
-        ? '完成 1 題實算到底！已更新 70/30 比例'
-        : '完成 1 題步驟速刷！繼續保持節奏'
-    );
+    const now = new Date().toISOString();
+    let scheduleLabel = '';
+    updateState((prev) => {
+      const nextExamples = prev.examples.map((ex) => {
+        if (ex.id !== exampleId) return ex;
+        const sched = previewExampleSchedule(ex, maxHintLevel, failed);
+        scheduleLabel = `${sched.familiarityLabel} → ${sched.label}`;
+        return {
+          ...ex,
+          status: sched.status,
+          lastMode: mode,
+          lastPracticed: today,
+          dueDate: addDaysISO(today, sched.days),
+          interval: sched.days,
+          reps: sched.nextReps,
+          lastHintLevel: failed ? 4 : Math.max(0, Math.min(4, maxHintLevel)),
+          updatedAt: now
+        };
+      });
+      return {
+        ...prev,
+        examples: nextExamples,
+        activityLog: {
+          ...prev.activityLog,
+          [today]: (prev.activityLog[today] || 0) + (mode === 'fullcalc' ? 3 : 2)
+        },
+        todayTasksDone: {
+          ...prev.todayTasksDone,
+          date: today,
+          blindExCount: prev.todayTasksDone.blindExCount + 1
+        },
+        weeklyPracticeRatio: {
+          skeletonCount: prev.weeklyPracticeRatio.skeletonCount + (mode === 'skeleton' ? 1 : 0),
+          fullCalcCount: prev.weeklyPracticeRatio.fullCalcCount + (mode === 'fullcalc' ? 1 : 0)
+        }
+      };
+    });
+    showNotice(scheduleLabel ? `已記錄：${scheduleLabel}` : '已記錄本次盲測結果！');
   };
 
   const handleImportAssets = (newCards: StudyCard[], newExamples: BlindExample[]) => {
@@ -497,7 +517,7 @@ export default function App() {
     (c) => !state.exemptSubjects[c.subjectId] && (!c.dueDate || c.dueDate <= today)
   ).length;
   const pendingExamples = state.examples.filter(
-    (ex) => !state.exemptSubjects[ex.subjectId] && ex.status !== 'mastered'
+    (ex) => !state.exemptSubjects[ex.subjectId] && isExampleDue(ex, today)
   ).length;
   const openParkingCount = state.conceptParkingLot.filter((p) => !p.resolved).length;
   const activeCount = SUBJECTS.filter((s) => !state.exemptSubjects[s.id]).length;
