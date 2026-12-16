@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import {
   Check,
   ChevronLeft,
@@ -19,6 +19,34 @@ import {
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { autoMatchExampleId, detectQuestionsOnPage } from '../lib/geminiVision';
 import { BlindExample, SubjectId } from '../types';
+
+// Belt-and-suspenders polyfill for iOS Safari lacking ES2025 Map.prototype.getOrInsertComputed
+if (typeof (Map.prototype as unknown as Record<string, unknown>).getOrInsertComputed !== 'function') {
+  Object.defineProperty(Map.prototype, 'getOrInsertComputed', {
+    configurable: true,
+    writable: true,
+    value: function <K, V>(this: Map<K, V>, key: K, callback: (k: K) => V): V {
+      if (this.has(key)) return this.get(key) as V;
+      const val = callback(key);
+      this.set(key, val);
+      return val;
+    }
+  });
+}
+if (
+  typeof (WeakMap.prototype as unknown as Record<string, unknown>).getOrInsertComputed !== 'function'
+) {
+  Object.defineProperty(WeakMap.prototype, 'getOrInsertComputed', {
+    configurable: true,
+    writable: true,
+    value: function <K extends WeakKey, V>(this: WeakMap<K, V>, key: K, callback: (k: K) => V): V {
+      if (this.has(key)) return this.get(key) as V;
+      const val = callback(key);
+      this.set(key, val);
+      return val;
+    }
+  });
+}
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -133,6 +161,8 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport, canvas }).promise;
         }
+      } catch (err) {
+        setAiError(`頁面顯示失敗：${err instanceof Error ? err.message : '未知錯誤'}`);
       } finally {
         setRenderingPage(false);
       }
