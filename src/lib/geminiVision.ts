@@ -7,7 +7,71 @@ export interface DetectedQuestionBox {
   questionSummary?: string;
 }
 
-const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const FALLBACK_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-flash-latest',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash'
+];
+
+// Cache discovered working models per API key for this session
+const discoveredModelsCache = new Map<string, string[]>();
+
+async function getCandidateModels(apiKey: string): Promise<string[]> {
+  const cached = discoveredModelsCache.get(apiKey);
+  if (cached && cached.length > 0) return cached;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = Array.isArray(
+        data?.models
+      )
+        ? data.models
+        : [];
+
+      const valid = rawModels
+        .filter((m) => {
+          const name = (m.name || '').replace(/^models\//, '').toLowerCase();
+          const methods = m.supportedGenerationMethods || [];
+          if (!methods.includes('generateContent')) return false;
+          if (!name.startsWith('gemini-')) return false;
+          // Exclude audio/tts/image-gen/embedding/robotics/veo/learnlm specialized models
+          if (/(tts|audio|image|embedding|aqa|robotics|computer-use|live)/.test(name)) return false;
+          return true;
+        })
+        .map((m) => (m.name || '').replace(/^models\//, ''));
+
+      // Sort: prefer newest stable flash models first, then flash-lite, then pro
+      const scoreModel = (name: string): number => {
+        const lower = name.toLowerCase();
+        let score = 0;
+        if (lower.includes('flash')) score += 100;
+        if (lower.includes('flash-latest')) score += 40;
+        if (lower.includes('3.5') || lower.includes('3.0') || lower.includes('gemini-3')) score += 35;
+        else if (lower.includes('2.5')) score += 30;
+        else if (lower.includes('2.0')) score += 15;
+        if (lower.includes('lite')) score -= 10;
+        if (lower.includes('exp') || lower.includes('preview')) score -= 5;
+        if (lower.includes('pro')) score += 20;
+        return score;
+      };
+
+      const sorted = valid.sort((a, b) => scoreModel(b) - scoreModel(a));
+      if (sorted.length > 0) {
+        discoveredModelsCache.set(apiKey, sorted);
+        return sorted;
+      }
+    }
+  } catch {
+    // Fall back to static list if listModels fails
+  }
+
+  return FALLBACK_MODELS;
+}
 
 /**
  * Calls Google Gemini Vision API directly from the browser using the user's own API key
@@ -17,7 +81,7 @@ export async function detectQuestionsOnPage(
   apiKey: string,
   pageDataUrl: string,
   candidateLabels: string[]
-): Promise<DetectedQuestionBox[]> {
+): Promise<{ boxes: DetectedQuestionBox[]; modelUsed: string }> {
   const key = apiKey.trim();
   if (!key) {
     throw new Error('請先輸入 Gemini API Key');
@@ -29,7 +93,7 @@ export async function detectQuestionsOnPage(
 
   const hintList =
     candidateLabels.length > 0
-      ? `\n參考題庫中可能出現的例題名稱：${candidateLabels.slice(0, 40).join('、')}`
+      ? `\n參考題庫中可能出現的例題名稱：${candidateLabels.slice(0, 50).join('、')}`
       : '';
 
   const prompt = `你是台灣土木技師補習班講義的視覺排版分析師。
@@ -38,20 +102,21 @@ export async function detectQuestionsOnPage(
 2. 每個框選區域【嚴格排除】解答區（例如「【解】」、「解：」、「Sol:」、「詳解」、「解析」以及下方的計算過程與答案）。
 3. 如果本頁只有觀念講解或全是上一題的解答（沒有新題目），請回傳空陣列 []。
 4. 座標 box_2d 格式為 [ymin, xmin, ymax, xmax]，範圍 0 到 1000（整數），請稍微留一點邊距避免切到字或圖。
-5. label 請填寫畫面上看到的題號（例如「例題 8-1」、「例題 3」、「112土木技師」）。${hintList}
+5. label 請填寫畫面上看到的題號（例如「例題 2-1」、「例題 8-3」、「112土木技師」）。${hintList}
 
 請嚴格只回傳 JSON 陣列（不要任何 Markdown 說明文字），格式如下：
 [
   {
-    "label": "例題 1",
+    "label": "例題 2-1",
     "box_2d": [120, 40, 420, 960],
     "questionSummary": "簡述此題問什麼（20字內）"
   }
 ]`;
 
-  let lastError = 'AI 辨識失敗';
+  const modelsToTry = await getCandidateModels(key);
+  let lastError = '找不到可用的 Gemini 視覺模型';
 
-  for (const model of MODELS) {
+  for (const model of modelsToTry.slice(0, 6)) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -97,7 +162,8 @@ export async function detectQuestionsOnPage(
       if (res.status === 400 || res.status === 403) {
         throw new Error(`API Key 無效或無權限（${detail || res.status}）`);
       }
-      throw new Error(`Gemini API 錯誤 (${res.status})：${detail || '請稍後再試'}`);
+      lastError = `Gemini API 錯誤 (${res.status})：${detail || '請稍後再試'}`;
+      continue;
     }
 
     const data = await res.json();
@@ -111,20 +177,20 @@ export async function detectQuestionsOnPage(
       .replace(/```$/i, '')
       .trim();
 
-    if (!cleaned) return [];
+    if (!cleaned) return { boxes: [], modelUsed: model };
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(cleaned);
     } catch {
       const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-      if (!arrMatch) return [];
+      if (!arrMatch) return { boxes: [], modelUsed: model };
       parsed = JSON.parse(arrMatch[0]);
     }
 
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return { boxes: [], modelUsed: model };
 
-    return parsed
+    const boxes = parsed
       .map((item): DetectedQuestionBox | null => {
         if (!item || typeof item !== 'object') return null;
         const obj = item as Record<string, unknown>;
@@ -132,7 +198,7 @@ export async function detectQuestionsOnPage(
         if (!Array.isArray(b) || b.length !== 4) return null;
         const nums = b.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v) || 0))));
         const [ymin, xmin, ymax, xmax] = nums;
-        if (ymax - ymin < 25 || xmax - xmin < 40) return null;
+        if (ymax - ymin < 20 || xmax - xmin < 40) return null;
         return {
           label: String(obj.label || '偵測題目').trim(),
           box_2d: [ymin, xmin, ymax, xmax],
@@ -140,13 +206,17 @@ export async function detectQuestionsOnPage(
         };
       })
       .filter((x): x is DetectedQuestionBox => x !== null);
+
+    // Promote working model to front of cache
+    discoveredModelsCache.set(key, [model, ...modelsToTry.filter((m) => m !== model)]);
+    return { boxes, modelUsed: model };
   }
 
   throw new Error(lastError);
 }
 
 /**
- * Extracts normalized numeric tokens (e.g. "8-1", "12") from a label for fuzzy matching.
+ * Extracts normalized numeric tokens (e.g. "2-1", "8-1", "12") from a label for fuzzy matching.
  */
 function extractNumTokens(text: string): string[] {
   const matches = text.match(/\d+(?:[-–.]\d+)?/g);
@@ -154,7 +224,7 @@ function extractNumTokens(text: string): string[] {
 }
 
 /**
- * Tries to automatically match a detected box label (e.g. "例題 8-1" or "例題 4")
+ * Tries to automatically match a detected box label (e.g. "例題2-1" or "例題 4")
  * to the closest existing BlindExample in the current subject/pool.
  */
 export function autoMatchExampleId(
@@ -168,22 +238,24 @@ export function autoMatchExampleId(
   // 1. Exact substring match on normalized label
   for (const ex of examples) {
     const cleanEx = ex.exampleLabel.replace(/[【】\[\]\s]/g, '').toLowerCase();
-    if (cleanEx && (cleanEx === cleanTarget || cleanEx.includes(cleanTarget) || cleanTarget.includes(cleanEx))) {
+    if (
+      cleanEx &&
+      (cleanEx === cleanTarget || cleanEx.includes(cleanTarget) || cleanTarget.includes(cleanEx))
+    ) {
       return ex.id;
     }
   }
 
-  // 2. Numeric token match (e.g. "例題 8-1" matches "【例題 8-1】", "例題 4" matches "【例題 4】")
+  // 2. Numeric token match (e.g. "例題2-1" matches "【例題 2-1】")
   if (targetNums.length > 0) {
     const primaryToken = targetNums[targetNums.length - 1];
-    // Prefer exact token match
     for (const ex of examples) {
       const exNums = extractNumTokens(ex.exampleLabel);
       if (exNums.includes(primaryToken)) {
         return ex.id;
       }
     }
-    // Fallback: if detected is "8-4" and example is "例題 4"
+    // 3. Fallback: if detected is "2-4" and example is "例題 4"
     if (primaryToken.includes('-')) {
       const tail = primaryToken.split('-').pop()!;
       for (const ex of examples) {

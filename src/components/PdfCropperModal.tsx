@@ -126,6 +126,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [aiError, setAiError] = useState<string>('');
   const [rangeStart, setRangeStart] = useState<number>(1);
   const [rangeEnd, setRangeEnd] = useState<number>(10);
+  const [skipUnmatched, setSkipUnmatched] = useState<boolean>(true);
   const abortBatchRef = useRef<boolean>(false);
 
   // Import state
@@ -223,27 +224,33 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     return off;
   };
 
-  const scanSinglePage = async (pNum: number, activeKey: string): Promise<number> => {
-    if (!pdfDoc) return 0;
+  const scanSinglePage = async (
+    pNum: number,
+    activeKey: string
+  ): Promise<{ found: number; matched: number; modelUsed: string }> => {
+    if (!pdfDoc) return { found: 0, matched: 0, modelUsed: '' };
     const offCanvas = await renderPageOffscreen(pdfDoc, pNum, 1.35);
     const dataUrl = offCanvas.toDataURL('image/jpeg', 0.8);
     const candidateLabels = matchPool.map((e) => e.exampleLabel);
 
-    let detected;
+    let result;
     try {
-      detected = await detectQuestionsOnPage(activeKey, dataUrl, candidateLabels);
+      result = await detectQuestionsOnPage(activeKey, dataUrl, candidateLabels);
     } catch (err) {
       if (err instanceof Error && err.message === 'RATE_LIMIT') {
         setAiStatus(`第 ${pNum} 頁觸發免費額度節流，自動等待 6 秒後重試...`);
         await new Promise((r) => setTimeout(r, 6000));
-        detected = await detectQuestionsOnPage(activeKey, dataUrl, candidateLabels);
+        result = await detectQuestionsOnPage(activeKey, dataUrl, candidateLabels);
       } else {
         throw err;
       }
     }
 
-    const newBoxes: CropBox[] = detected.map((d, idx) => {
+    let matchedCount = 0;
+    const newBoxes: CropBox[] = result.boxes.map((d, idx) => {
       const matchedId = autoMatchExampleId(d.label, matchPool);
+      if (matchedId) matchedCount += 1;
+      const fallbackTarget = skipUnmatched && matchPool.length > 0 ? '' : '__new__';
       return {
         id: `ai_${pNum}_${Date.now()}_${idx}`,
         pageNum: pNum,
@@ -252,7 +259,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         xmin: d.box_2d[1],
         ymax: d.box_2d[2],
         xmax: d.box_2d[3],
-        targetExampleId: matchedId || '__new__',
+        targetExampleId: matchedId || fallbackTarget,
         source: 'ai'
       };
     });
@@ -262,7 +269,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       ...prev.filter((b) => !(b.pageNum === pNum && b.source === 'ai')),
       ...newBoxes
     ]);
-    return newBoxes.length;
+    return { found: newBoxes.length, matched: matchedCount, modelUsed: result.modelUsed };
   };
 
   const handleAiScanCurrentPage = async () => {
@@ -279,11 +286,11 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiError('');
     setAiStatus(`✨ 正在用 Gemini 辨識第 ${pageNum} 頁的題目與圖示...`);
     try {
-      const found = await scanSinglePage(pageNum, activeKey);
+      const { found, matched, modelUsed } = await scanSinglePage(pageNum, activeKey);
       setAiStatus(
         found > 0
-          ? `✓ 第 ${pageNum} 頁辨識完成，找到 ${found} 題！可直接拖拉框角微調。`
-          : `第 ${pageNum} 頁未偵測到新題目（可能為觀念頁或解答頁），也可手動拉框。`
+          ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、自動配對 ${matched} 題！可直接拖拉框角微調。`
+          : `第 ${pageNum} 頁未偵測到新題目（${modelUsed}），也可手動拉框。`
       );
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI 辨識失敗');
@@ -311,23 +318,29 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiBusy(true);
     setAiError('');
     let totalFound = 0;
+    let totalMatched = 0;
 
     try {
       for (let p = start; p <= end; p++) {
         if (abortBatchRef.current) {
-          setAiStatus(`已停止批次掃描，目前共找到 ${totalFound} 題。`);
+          setAiStatus(`已停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`);
           break;
         }
         setPageNum(p);
-        setAiStatus(`🚀 AI 批次掃描中：第 ${p} / ${end} 頁（已找到 ${totalFound} 題）...`);
-        const found = await scanSinglePage(p, activeKey);
-        totalFound += found;
+        setAiStatus(
+          `🚀 AI 批次掃描中：第 ${p} / ${end} 頁（偵測 ${totalFound} 題・已配對 ${totalMatched} 題）...`
+        );
+        const res = await scanSinglePage(p, activeKey);
+        totalFound += res.found;
+        totalMatched += res.matched;
         if (p < end && !abortBatchRef.current) {
           await new Promise((r) => setTimeout(r, 1500));
         }
       }
       if (!abortBatchRef.current) {
-        setAiStatus(`🎉 第 ${start}～${end} 頁掃描完成！共偵測到 ${totalFound} 題，檢查無誤即可一鍵匯入。`);
+        setAiStatus(
+          `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，自動配對現有題庫 ${totalMatched} 題。`
+        );
       }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : '批次辨識中斷');
@@ -661,9 +674,9 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             {aiError && <div className="text-xs text-[var(--error)]">{aiError}</div>}
           </div>
         ) : (
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto lg:grid lg:grid-cols-12 lg:overflow-hidden">
             {/* Left: PDF Canvas + Interactive Crop Overlay */}
-            <div className="lg:col-span-8 flex flex-col min-h-0 bg-[var(--bg)] border-b lg:border-b-0 lg:border-r border-[var(--border)]">
+            <div className="lg:col-span-8 flex flex-col lg:min-h-0 bg-[var(--bg)] border-b lg:border-b-0 lg:border-r border-[var(--border)] shrink-0 lg:shrink">
               {/* Page Controls + AI Action Bar */}
               <div className="px-3 py-2 bg-[var(--surface)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1.5">
@@ -736,7 +749,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                           const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
                           setRangeStart(isNaN(n) ? 1 : Math.max(1, Math.min(numPages, n)));
                         }}
-                        className="w-8 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
+                        className="w-9 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
                       />
                       <span>～</span>
                       <input
@@ -747,7 +760,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                           const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
                           setRangeEnd(isNaN(n) ? numPages : Math.max(1, Math.min(numPages, n)));
                         }}
-                        className="w-8 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
+                        className="w-9 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
                       />
                       <button
                         onClick={handleAiBatchScan}
@@ -781,10 +794,10 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                 </div>
               )}
 
-              {/* Scrollable Canvas Stage */}
-              <div className="flex-1 overflow-auto p-3 flex justify-center items-start">
-                <div className="relative inline-block max-w-full shadow-lg border border-[var(--border)] bg-white">
-                  <canvas ref={canvasRef} className="block max-w-full h-auto" />
+              {/* Full-Page Canvas Stage (no vertical clipping on mobile!) */}
+              <div className="lg:flex-1 lg:overflow-auto p-2 sm:p-3 flex justify-center items-start">
+                <div className="relative inline-block w-full lg:w-auto max-w-full shadow-lg border border-[var(--border)] bg-white">
+                  <canvas ref={canvasRef} className="block w-full lg:w-auto max-w-full h-auto" />
 
                   {renderingPage && (
                     <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
@@ -871,27 +884,38 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             </div>
 
             {/* Right: Detected Boxes & Matching List */}
-            <div className="lg:col-span-4 flex flex-col min-h-0 bg-[var(--card)]">
-              <div className="px-3.5 py-2.5 border-b border-[var(--border)] flex items-center justify-between shrink-0">
-                <div className="text-xs font-bold">
-                  已框選題目 ({boxes.length} 題，本頁 {pageBoxes.length} 題)
+            <div className="lg:col-span-4 flex flex-col lg:min-h-0 bg-[var(--card)]">
+              <div className="px-3.5 py-2.5 border-b border-[var(--border)] space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold">
+                    已框選題目 ({boxes.length} 題，預計匯入 {readyCount} 題)
+                  </div>
+                  {boxes.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (window.confirm('確定清除所有已框選的題目框嗎？')) {
+                          setBoxes([]);
+                          setSelectedBoxId(null);
+                        }
+                      }}
+                      className="text-[11px] text-[var(--error)] hover:underline cursor-pointer"
+                    >
+                      全部清除
+                    </button>
+                  )}
                 </div>
-                {boxes.length > 0 && (
-                  <button
-                    onClick={() => {
-                      if (window.confirm('確定清除所有已框選的題目框嗎？')) {
-                        setBoxes([]);
-                        setSelectedBoxId(null);
-                      }
-                    }}
-                    className="text-[11px] text-[var(--error)] hover:underline cursor-pointer"
-                  >
-                    全部清除
-                  </button>
-                )}
+                <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={skipUnmatched}
+                    onChange={(e) => setSkipUnmatched(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-[var(--primary)]"
+                  />
+                  <span>未配對到既有例題時預設「略過」（只補圖給現有題庫）</span>
+                </label>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+              <div className="lg:flex-1 lg:overflow-y-auto p-3 space-y-2.5">
                 {boxes.length === 0 ? (
                   <div className="p-4 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--border)] text-center space-y-1.5">
                     <div className="text-xs font-semibold">尚未有切題框</div>
