@@ -191,6 +191,16 @@ export function parseNotebookLMDocument(
           .replace(/\(p\.[^)]+\)[：:]?\s*/i, '')
           .trim();
 
+        let questionText: string | undefined;
+        let summaryAndAnswer = cleanedSummary;
+        const stemAnsMatch = cleanedSummary.match(
+          /(?:【題幹】|題幹[：:])\s*([\s\S]*?)\s*[｜|]\s*(?:【答案】|答案[：:])\s*([\s\S]+)/
+        );
+        if (stemAnsMatch) {
+          questionText = stemAnsMatch[1].trim();
+          summaryAndAnswer = `**【最終答案】** ${stemAnsMatch[2].trim()}`;
+        }
+
         examples.push({
           id: `ex_${Date.now()}_${bIdx}_${eIdx}_${Math.random().toString(36).slice(2, 6)}`,
           subjectId,
@@ -200,7 +210,8 @@ export function parseNotebookLMDocument(
           totalTypes: h2Blocks.length,
           exampleLabel: titleMatch ? `【${titleMatch[1]}】` : `例題 ${eIdx + 1}`,
           pageRef: pageMatch ? pageMatch[1] : '講義對應頁',
-          summaryAndAnswer: cleanedSummary,
+          questionText,
+          summaryAndAnswer,
           hint1Direction: `**所屬題型**：${typeTitle}\n\n${idea || feature || '先確認結構靜定／靜不定與自由度。'}`,
           hint2Formulas: formulas || '請從題型核心方程式列出所有參數與單位。',
           hint3Sop: sop || '依題型標準平衡與相容步驟列式。',

@@ -15,6 +15,7 @@ import { User } from '@supabase/supabase-js';
 import { CloudSyncModal } from './components/CloudSyncModal';
 import { ConvertView } from './components/ConvertView';
 import { GuideModal } from './components/GuideModal';
+import { BatchImageAttachment } from './components/PdfCropperModal';
 import { PracticeView } from './components/PracticeView';
 import { ReviewView } from './components/ReviewView';
 import { SettingsModal } from './components/SettingsModal';
@@ -382,6 +383,37 @@ export default function App() {
     showNotice(imageData ? '已附加題目截圖並同步，下次盲測免翻講義！' : '已移除題目截圖');
   };
 
+  const handleSaveGeminiKey = (key: string) => {
+    updateState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, geminiApiKey: key.trim() }
+    }));
+    showNotice(key.trim() ? '已儲存 Gemini API Key！' : '已清除 Gemini API Key');
+  };
+
+  const handleBatchImportPdfImages = (
+    attachments: BatchImageAttachment[],
+    newExamples: BlindExample[]
+  ) => {
+    const now = new Date().toISOString();
+    const imgMap = new Map(attachments.map((a) => [a.exampleId, a.imageData]));
+    updateState((prev) => ({
+      ...prev,
+      examples: [
+        ...newExamples,
+        ...prev.examples.map((ex) =>
+          imgMap.has(ex.id)
+            ? { ...ex, questionImage: imgMap.get(ex.id), updatedAt: now }
+            : ex
+        )
+      ]
+    }));
+    const parts: string[] = [];
+    if (attachments.length > 0) parts.push(`已貼圖至 ${attachments.length} 題既有例題`);
+    if (newExamples.length > 0) parts.push(`新增 ${newExamples.length} 題盲測`);
+    showNotice(`PDF 切題匯入完成！${parts.join('，')}並已自動同步雲端。`);
+  };
+
   const handleUpdateScoreHistory = (nextHistory: ExamScoreRecord[]) => {
     const latest = nextHistory[0];
     updateState((prev) => {
@@ -707,6 +739,8 @@ export default function App() {
             onRateExample={handleRateExample}
             onChangeExamplesSubject={handleChangeExamplesSubject}
             onUpdateExampleImage={handleUpdateExampleImage}
+            onSaveGeminiKey={handleSaveGeminiKey}
+            onBatchImportPdfImages={handleBatchImportPdfImages}
             onDeleteExample={handleDeleteExample}
             onDeleteExamplesBatch={handleDeleteExamplesBatch}
             onOpenStopLoss={(subjectId, source, afterCb) =>

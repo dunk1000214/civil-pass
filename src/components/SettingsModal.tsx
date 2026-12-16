@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Moon, Sun, Upload, X } from 'lucide-react';
+import { Download, ExternalLink, Eye, EyeOff, Moon, Sun, Upload, X } from 'lucide-react';
 import { todayISO } from '../lib/date';
 import { UserSettings, WorkbenchState } from '../types';
 
@@ -31,6 +31,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [autoSubjectFolder, setAutoSubjectFolder] = useState(
     state.settings.obsidianAutoSubjectFolder !== false
   );
+  const [geminiApiKey, setGeminiApiKey] = useState(state.settings.geminiApiKey || '');
+  const [showApiKey, setShowApiKey] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(state.settings.theme);
 
   if (!open) return null;
@@ -151,6 +153,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold">Gemini API Key（PDF AI 切題用）</span>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline"
+              >
+                免費申請 <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="relative">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={geminiApiKey}
+                onChange={(e) => setGeminiApiKey(e.target.value)}
+                placeholder="貼上 AIzaSy...（選填，僅存於你的個人設定）"
+                className="w-full pl-3 pr-10 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                aria-label={showApiKey ? '隱藏 API Key' : '顯示 API Key'}
+              >
+                {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
             <button
               type="button"
               onClick={() => {
@@ -228,6 +261,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 obsidianVault: obsidianVault.trim(),
                 obsidianFolder: obsidianFolder.trim(),
                 obsidianAutoSubjectFolder: autoSubjectFolder,
+                geminiApiKey: geminiApiKey.trim(),
                 theme,
                 fontScale: 'normal'
               });

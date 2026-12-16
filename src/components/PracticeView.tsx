@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Scissors,
   Search,
   Shuffle,
   Square,
@@ -20,7 +21,8 @@ import {
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { daysUntil, todayISO } from '../lib/date';
 import { isExampleDue, pickSmartExample, previewExampleSchedule } from '../lib/srs';
-import { PracticeMode, SubjectId, WorkbenchState } from '../types';
+import { BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
+import { BatchImageAttachment, PdfCropperModal } from './PdfCropperModal';
 import { RichContent } from './RichContent';
 
 interface PracticeViewProps {
@@ -34,6 +36,8 @@ interface PracticeViewProps {
   ) => void;
   onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
+  onSaveGeminiKey: (key: string) => void;
+  onBatchImportPdfImages: (attachments: BatchImageAttachment[], newExamples: BlindExample[]) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCallback?: () => void) => void;
@@ -46,6 +50,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   onRateExample,
   onChangeExamplesSubject,
   onUpdateExampleImage,
+  onSaveGeminiKey,
+  onBatchImportPdfImages,
   onDeleteExample,
   onDeleteExamplesBatch,
   onOpenStopLoss,
@@ -59,6 +65,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   });
   const [hintLevel, setHintLevel] = useState<number>(0); // 0..4 max hint layer opened
   const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState<boolean>(false);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
@@ -231,6 +238,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             >
               <Shuffle className="w-4 h-4" /> 盲抽下一題
             </button>
+
+            <button
+              onClick={() => setPdfModalOpen(true)}
+              className="tap-scale min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-fg)] transition text-sm font-semibold cursor-pointer"
+            >
+              <Scissors className="w-4 h-4" /> PDF 智慧切題
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -360,6 +374,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   </label>
                 </div>
 
+                {activeEx.questionText && (
+                  <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-1">
+                    <div className="text-[11px] font-bold text-[var(--primary)]">題目條件（免翻講義）</div>
+                    <RichContent content={activeEx.questionText} className="text-sm sm:text-base" />
+                  </div>
+                )}
+
                 {activeEx.questionImage ? (
                   <div className="relative pt-1 space-y-1.5">
                     <img
@@ -383,7 +404,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   </div>
                 ) : (
                   <div className="text-xs text-[var(--muted)]">
-                    💡 第一次寫這題時，順手點右邊「附題目截圖」（電腦可直接 <code>Ctrl+V</code> 貼截圖），以後盲測就不用再翻講義找題目！
+                    💡 可點上方「<strong>PDF 智慧切題</strong>」一次自動切整章講義，或直接點右邊「附題目截圖」（電腦可直接 <code>Ctrl+V</code> 貼上）。
                   </div>
                 )}
               </div>
@@ -721,6 +742,20 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           </div>
         </div>
       )}
+
+      <PdfCropperModal
+        open={pdfModalOpen}
+        examples={state.examples}
+        defaultSubjectId={
+          subjectFilter !== 'all'
+            ? subjectFilter
+            : activeEx?.subjectId || activeSubjects[0]?.id || 'struct_analysis'
+        }
+        geminiApiKey={state.settings.geminiApiKey || ''}
+        onSaveGeminiKey={onSaveGeminiKey}
+        onBatchImport={onBatchImportPdfImages}
+        onClose={() => setPdfModalOpen(false)}
+      />
     </div>
   );
 };

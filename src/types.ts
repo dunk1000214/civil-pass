@@ -64,6 +64,7 @@ export interface BlindExample {
   interval?: number; // days until next review
   reps?: number; // consecutive successful recalls
   lastHintLevel?: number; // 0..4 max hint layer opened on last attempt
+  questionText?: string; // Plan A: full question stem & given parameters (no solution)
   questionImage?: string;
   updatedAt?: string;
 }
@@ -89,6 +90,7 @@ export interface UserSettings {
   obsidianVault: string;
   obsidianFolder: string;
   obsidianAutoSubjectFolder?: boolean;
+  geminiApiKey?: string;
   theme: 'light' | 'dark';
   fontScale: FontScale;
 }
