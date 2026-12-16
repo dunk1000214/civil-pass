@@ -43,7 +43,8 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}']
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
+        globIgnores: ['pdfjs-wasm/**', 'pdfjs-cmaps/**']
       }
     })
   ]

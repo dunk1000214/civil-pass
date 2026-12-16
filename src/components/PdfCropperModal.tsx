@@ -183,7 +183,13 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiStatus('');
     try {
       const buf = await file.arrayBuffer();
-      const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+      const doc = await pdfjsLib.getDocument({
+        data: buf,
+        wasmUrl: '/pdfjs-wasm/',
+        cMapUrl: '/pdfjs-cmaps/',
+        cMapPacked: true,
+        useSystemFonts: true
+      }).promise;
       setPdfDoc(doc);
       setPdfName(file.name);
       setNumPages(doc.numPages);
