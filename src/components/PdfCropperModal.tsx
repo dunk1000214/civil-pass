@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ExternalLink,
   FileUp,
+  Hand,
   KeyRound,
   Loader2,
   Plus,
@@ -115,6 +116,9 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [boxes, setBoxes] = useState<CropBox[]>([]);
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragAction | null>(null);
+  const [drawMode, setDrawMode] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
 
   // API key inline input
   const [keyDraft, setKeyDraft] = useState<string>(geminiApiKey);
@@ -145,6 +149,13 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
 
   const subjectExamples = examples.filter((e) => e.subjectId === subjectId);
   const matchPool = subjectExamples.length > 0 ? subjectExamples : examples;
+  const imagedCount = matchPool.filter((e) => Boolean(e.questionImage)).length;
+  const missingCount = matchPool.length - imagedCount;
+  // Sort dropdown: missing-image examples first so manual assignment is super fast
+  const orderedMatchPool = [
+    ...matchPool.filter((e) => !e.questionImage),
+    ...matchPool.filter((e) => Boolean(e.questionImage))
+  ];
 
   const renderPageToCanvas = useCallback(
     async (doc: pdfjsLib.PDFDocumentProxy, targetPage: number) => {
@@ -334,7 +345,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         totalFound += res.found;
         totalMatched += res.matched;
         if (p < end && !abortBatchRef.current) {
-          await new Promise((r) => setTimeout(r, 1500));
+          await new Promise((r) => setTimeout(r, 500));
         }
       }
       if (!abortBatchRef.current) {
@@ -361,7 +372,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   };
 
   const handleOverlayPointerDown = (e: React.PointerEvent) => {
-    if (!pdfDoc || aiBusy) return;
+    if (!pdfDoc || aiBusy || !drawMode) return;
     const pt = getNormCoords(e);
     if (!pt) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -458,15 +469,21 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       const ymax = Math.max(drag.startY, drag.curY);
       if (xmax - xmin >= 35 && ymax - ymin >= 25) {
         const countOnPage = boxes.filter((b) => b.pageNum === pageNum).length;
+        const usedIds = new Set(boxes.map((b) => b.targetExampleId));
+        const nextMissing = orderedMatchPool.find(
+          (e) => !e.questionImage && !usedIds.has(e.id)
+        );
         const newBox: CropBox = {
           id: `man_${pageNum}_${Date.now()}`,
           pageNum,
-          label: `第 ${pageNum} 頁・題目 ${countOnPage + 1}`,
+          label: nextMissing
+            ? nextMissing.exampleLabel.replace(/[【】]/g, '')
+            : `第 ${pageNum} 頁・題目 ${countOnPage + 1}`,
           ymin,
           xmin,
           ymax,
           xmax,
-          targetExampleId: '__new__',
+          targetExampleId: nextMissing ? nextMissing.id : '__new__',
           source: 'manual'
         };
         setBoxes((prev) => [...prev, newBox]);
@@ -542,7 +559,11 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       });
 
       onBatchImport(attachments, newExamples);
-      onClose();
+      setBoxes([]);
+      setSelectedBoxId(null);
+      setAiStatus(
+        `✓ 已成功匯入 ${validBoxes.length} 題並清空清單！可繼續翻頁框選下一章，或點右上角 ✕ 回去刷題。`
+      );
     } catch (err) {
       setAiError(`匯入失敗：${err instanceof Error ? err.message : '未知錯誤'}`);
     } finally {
@@ -782,12 +803,45 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                 </div>
               </div>
 
+              {/* Manual Draw vs Scroll Mode Toggle Bar */}
+              <div className="px-3 py-1.5 bg-[var(--card)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setDrawMode(false)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      !drawMode
+                        ? 'bg-[var(--primary)] text-[var(--primary-fg)] shadow-sm'
+                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    <Hand className="w-3.5 h-3.5" /> 捲動瀏覽
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawMode(true)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      drawMode
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    <Scissors className="w-3.5 h-3.5" /> 手動拉框
+                  </button>
+                </div>
+                <span className="text-[11px] text-[var(--muted)]">
+                  {drawMode
+                    ? '✂️ 在題目上按住拖拉畫框（含圖、避開解答），點框上 ✕ 可秒刪'
+                    : '👆 目前為捲動模式（不會誤畫框），要自己框題請點左邊「手動拉框」'}
+                </span>
+              </div>
+
               {(aiStatus || aiError) && (
                 <div
                   className={`px-3 py-1.5 text-xs border-b border-[var(--border)] shrink-0 ${
                     aiError
                       ? 'bg-[var(--surface)] text-[var(--error)] font-medium'
-                      : 'bg-[var(--surface)] text-[var(--primary)]'
+                      : 'bg-[var(--surface)] text-[var(--primary)] font-medium'
                   }`}
                 >
                   {aiError || aiStatus}
@@ -811,7 +865,11 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                     onPointerDown={handleOverlayPointerDown}
                     onPointerMove={handleOverlayPointerMove}
                     onPointerUp={handleOverlayPointerUp}
-                    className="absolute inset-0 touch-none select-none cursor-crosshair"
+                    className={`absolute inset-0 select-none ${
+                      drawMode
+                        ? 'touch-none cursor-crosshair pointer-events-auto'
+                        : 'pointer-events-none'
+                    }`}
                   >
                     {pageBoxes.map((box) => {
                       const isSel = box.id === selectedBoxId;
@@ -825,19 +883,36 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                             height: `${(box.ymax - box.ymin) / 10}%`,
                             width: `${(box.xmax - box.xmin) / 10}%`
                           }}
-                          className={`absolute border-2 cursor-move transition-colors ${
+                          className={`pointer-events-auto touch-none absolute border-2 cursor-move transition-colors ${
                             isSel
                               ? 'border-emerald-500 bg-emerald-500/15 z-20'
                               : 'border-sky-500 bg-sky-500/10 hover:bg-sky-500/15 z-10'
                           }`}
                         >
-                          <div
-                            className={`absolute -top-6 left-0 px-1.5 py-0.5 rounded text-[10px] font-bold text-white whitespace-nowrap shadow ${
-                              isSel ? 'bg-emerald-600' : 'bg-sky-600'
-                            }`}
-                          >
-                            {box.source === 'ai' ? '✨ ' : ''}
-                            {box.label}
+                          {/* Label badge + direct 1-tap delete button right on the box */}
+                          <div className="absolute -top-6 left-0 flex items-center gap-1 whitespace-nowrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold text-white shadow ${
+                                isSel ? 'bg-emerald-600' : 'bg-sky-600'
+                              }`}
+                            >
+                              {box.source === 'ai' ? '✨ ' : ''}
+                              {box.label}
+                            </span>
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBoxes((prev) => prev.filter((b) => b.id !== box.id));
+                                if (selectedBoxId === box.id) setSelectedBoxId(null);
+                              }}
+                              title="刪除此框"
+                              aria-label="刪除此框"
+                              className="w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center justify-center shadow cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
                           </div>
 
                           {/* 4 Corner Resize Handles */}
@@ -845,16 +920,16 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                             <div
                               key={corner}
                               onPointerDown={(e) => handleResizePointerDown(e, box, corner)}
-                              className={`absolute w-3.5 h-3.5 rounded-full bg-white border-2 shadow ${
+                              className={`absolute w-4 h-4 rounded-full bg-white border-2 shadow ${
                                 isSel ? 'border-emerald-600' : 'border-sky-600'
                               } ${
                                 corner === 'nw'
-                                  ? '-top-1.5 -left-1.5 cursor-nwse-resize'
+                                  ? '-top-2 -left-2 cursor-nwse-resize'
                                   : corner === 'ne'
-                                    ? '-top-1.5 -right-1.5 cursor-nesw-resize'
+                                    ? '-top-2 -right-2 cursor-nesw-resize'
                                     : corner === 'sw'
-                                      ? '-bottom-1.5 -left-1.5 cursor-nesw-resize'
-                                      : '-bottom-1.5 -right-1.5 cursor-nwse-resize'
+                                      ? '-bottom-2 -left-2 cursor-nesw-resize'
+                                      : '-bottom-2 -right-2 cursor-nwse-resize'
                               }`}
                             />
                           ))}
@@ -877,32 +952,34 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                   </div>
                 </div>
               </div>
-
-              <div className="px-3 py-1.5 bg-[var(--surface)] border-t border-[var(--border)] text-[11px] text-[var(--muted)] shrink-0">
-                💡 提示：空白處按住拖拉可<strong>手動新增題框</strong>；拖拉四個圓點可<strong>微調邊界</strong>，確保含圖示、避開解答。
-              </div>
             </div>
 
             {/* Right: Detected Boxes & Matching List */}
             <div className="lg:col-span-4 flex flex-col lg:min-h-0 bg-[var(--card)]">
               <div className="px-3.5 py-2.5 border-b border-[var(--border)] space-y-1.5 shrink-0">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-bold">
-                    已框選題目 ({boxes.length} 題，預計匯入 {readyCount} 題)
+                    待匯入框 ({boxes.length} 題，預計匯入 {readyCount} 題)
                   </div>
                   {boxes.length > 0 && (
                     <button
                       onClick={() => {
-                        if (window.confirm('確定清除所有已框選的題目框嗎？')) {
+                        if (window.confirm('確定清除所有待匯入的題目框嗎？')) {
                           setBoxes([]);
                           setSelectedBoxId(null);
                         }
                       }}
-                      className="text-[11px] text-[var(--error)] hover:underline cursor-pointer"
+                      className="text-[11px] text-[var(--error)] hover:underline cursor-pointer shrink-0"
                     >
                       全部清除
                     </button>
                   )}
+                </div>
+                <div className="text-[11px] text-[var(--muted)]">
+                  本科目題庫進度：
+                  <span className="font-semibold text-[var(--success)]">✓ 已有圖 {imagedCount} 題</span>
+                  {' ／ '}
+                  <span className="font-semibold text-[var(--fg)]">尚缺圖 {missingCount} 題</span>
                 </div>
                 <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer select-none">
                   <input
@@ -911,21 +988,22 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                     onChange={(e) => setSkipUnmatched(e.target.checked)}
                     className="w-3.5 h-3.5 accent-[var(--primary)]"
                   />
-                  <span>未配對到既有例題時預設「略過」（只補圖給現有題庫）</span>
+                  <span>AI 未配對到既有例題時預設「略過」（只補圖給現有題庫）</span>
                 </label>
               </div>
 
               <div className="lg:flex-1 lg:overflow-y-auto p-3 space-y-2.5">
                 {boxes.length === 0 ? (
                   <div className="p-4 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--border)] text-center space-y-1.5">
-                    <div className="text-xs font-semibold">尚未有切題框</div>
+                    <div className="text-xs font-semibold">目前沒有待匯入的題框</div>
                     <p className="text-[11px] text-[var(--muted)] leading-relaxed">
-                      點擊上方「<strong>✨ AI 偵測本頁</strong>」或「<strong>批次掃描</strong>」，也可直接在左側講義頁面上拖拉框出題目。
+                      可點「<strong>✂️ 手動拉框</strong>」直接在頁面上自己框題（最快！），或點「<strong>✨ AI 偵測本頁</strong>」。
                     </p>
                   </div>
                 ) : (
                   boxes.map((box) => {
                     const isSel = box.id === selectedBoxId;
+                    const matchedEx = matchPool.find((e) => e.id === box.targetExampleId);
                     return (
                       <div
                         key={box.id}
@@ -972,9 +1050,16 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                         </div>
 
                         <div onClick={(e) => e.stopPropagation()}>
-                          <label className="block text-[10px] text-[var(--muted)] mb-0.5">
-                            配對至盲測題庫：
-                          </label>
+                          <div className="flex items-center justify-between mb-0.5">
+                            <label className="text-[10px] text-[var(--muted)]">
+                              配對至盲測題庫：
+                            </label>
+                            {matchedEx?.questionImage && (
+                              <span className="text-[10px] font-semibold text-[var(--warning)]">
+                                已有舊圖（匯入將覆蓋）
+                              </span>
+                            )}
+                          </div>
                           <select
                             value={box.targetExampleId}
                             onChange={(e) =>
@@ -988,9 +1073,10 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                           >
                             <option value="__new__">＋ 建立為新盲測題（{getSubjectById(subjectId).short}）</option>
                             <option value="">（略過，不匯入）</option>
-                            {matchPool.map((ex) => (
+                            {orderedMatchPool.map((ex) => (
                               <option key={ex.id} value={ex.id}>
-                                貼圖至：{ex.exampleLabel} ({ex.pageRef})
+                                {ex.questionImage ? '✓[已有圖] ' : '○[缺圖] '}
+                                {ex.exampleLabel} ({ex.pageRef})
                               </option>
                             ))}
                           </select>

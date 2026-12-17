@@ -224,8 +224,9 @@ function extractNumTokens(text: string): string[] {
 }
 
 /**
- * Tries to automatically match a detected box label (e.g. "例題2-1" or "例題 4")
+ * Tries to automatically match a detected box label (e.g. "例題2-3" or "例題 4")
  * to the closest existing BlindExample in the current subject/pool.
+ * Strictly avoids partial digit collisions like "2-3" falsely matching "2-31".
  */
 export function autoMatchExampleId(
   detectedLabel: string,
@@ -235,32 +236,35 @@ export function autoMatchExampleId(
   const cleanTarget = detectedLabel.replace(/[【】\[\]\s]/g, '').toLowerCase();
   const targetNums = extractNumTokens(cleanTarget);
 
-  // 1. Exact substring match on normalized label
-  for (const ex of examples) {
+  // Prefer examples that don't have an image yet when breaking ties
+  const ordered = [
+    ...examples.filter((e) => !e.questionImage),
+    ...examples.filter((e) => !!e.questionImage)
+  ];
+
+  // 1. Exact normalized label match (e.g. "例題2-3" === "例題2-3")
+  for (const ex of ordered) {
     const cleanEx = ex.exampleLabel.replace(/[【】\[\]\s]/g, '').toLowerCase();
-    if (
-      cleanEx &&
-      (cleanEx === cleanTarget || cleanEx.includes(cleanTarget) || cleanTarget.includes(cleanEx))
-    ) {
+    if (cleanEx && cleanEx === cleanTarget) {
       return ex.id;
     }
   }
 
-  // 2. Numeric token match (e.g. "例題2-1" matches "【例題 2-1】")
+  // 2. Exact numeric token match (e.g. "2-3" matches ["2-3"], NEVER "2-31")
   if (targetNums.length > 0) {
     const primaryToken = targetNums[targetNums.length - 1];
-    for (const ex of examples) {
+    for (const ex of ordered) {
       const exNums = extractNumTokens(ex.exampleLabel);
       if (exNums.includes(primaryToken)) {
         return ex.id;
       }
     }
-    // 3. Fallback: if detected is "2-4" and example is "例題 4"
+    // 3. Fallback: if detected is "2-4" and example only has a bare number like "例題 4" (no hyphen)
     if (primaryToken.includes('-')) {
       const tail = primaryToken.split('-').pop()!;
-      for (const ex of examples) {
+      for (const ex of ordered) {
         const exNums = extractNumTokens(ex.exampleLabel);
-        if (exNums.includes(tail)) {
+        if (exNums.length === 1 && !exNums[0].includes('-') && exNums[0] === tail) {
           return ex.id;
         }
       }

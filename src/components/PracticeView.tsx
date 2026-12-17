@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Clock,
   HelpCircle,
+  Image as ImageIcon,
   ImagePlus,
   Pause,
   Play,
@@ -12,11 +13,13 @@ import {
   Scissors,
   Search,
   Shuffle,
+  Smartphone,
   Square,
   Trash2,
   Unlock,
   X,
-  Zap
+  Zap,
+  ZoomIn
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { daysUntil, todayISO } from '../lib/date';
@@ -59,13 +62,16 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 }) => {
   const [mode, setMode] = useState<PracticeMode>(initialMode);
   const [subjectFilter, setSubjectFilter] = useState<SubjectId | 'all'>('all');
+  const [onlyReady, setOnlyReady] = useState<boolean>(false);
   const [activeId, setActiveId] = useState<string | null>(() => {
-    const picked = pickSmartExample(state.examples, state.exemptSubjects, 'all', null, true);
+    const picked = pickSmartExample(state.examples, state.exemptSubjects, 'all', null, true, false);
     return picked ? picked.id : null;
   });
   const [hintLevel, setHintLevel] = useState<number>(0); // 0..4 max hint layer opened
   const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
   const [pdfModalOpen, setPdfModalOpen] = useState<boolean>(false);
+  const [zoomImage, setZoomImage] = useState<{ src: string; title: string } | null>(null);
+  const [zoomScale, setZoomScale] = useState<1 | 1.5 | 2>(1.5);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
@@ -96,11 +102,17 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   }, [timerRunning]);
 
   const activeSubjects = SUBJECTS.filter((s) => !state.exemptSubjects[s.id]);
-  const pool = state.examples.filter(
+  const basePool = state.examples.filter(
     (ex) =>
       !state.exemptSubjects[ex.subjectId] &&
       (subjectFilter === 'all' || ex.subjectId === subjectFilter)
   );
+  const readyCountInSubject = basePool.filter((ex) =>
+    Boolean(ex.questionImage || ex.questionText)
+  ).length;
+  const pool = onlyReady
+    ? basePool.filter((ex) => Boolean(ex.questionImage || ex.questionText))
+    : basePool;
   const q = poolSearch.trim().toLowerCase();
   const displayedPool = pool.filter(
     (ex) =>
@@ -160,13 +172,17 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     setSecondsLeft(nextMode === 'skeleton' ? 10 * 60 : 25 * 60);
   };
 
-  const handleDrawNext = (nextSubjectFilter: SubjectId | 'all' = subjectFilter) => {
+  const handleDrawNext = (
+    nextSubjectFilter: SubjectId | 'all' = subjectFilter,
+    nextOnlyReady: boolean = onlyReady
+  ) => {
     const picked = pickSmartExample(
       state.examples,
       state.exemptSubjects,
       nextSubjectFilter,
       activeEx ? activeEx.id : null,
-      true
+      true,
+      nextOnlyReady
     );
     setActiveId(picked ? picked.id : null);
     setHintLevel(0);
@@ -245,11 +261,28 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             >
               <Scissors className="w-4 h-4" /> PDF 智慧切題
             </button>
+
+            <button
+              onClick={() => {
+                const next = !onlyReady;
+                setOnlyReady(next);
+                handleDrawNext(subjectFilter, next);
+              }}
+              className={`tap-scale min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                onlyReady
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)] hover:border-[var(--primary)]'
+              }`}
+              title="外出無講義時開啟：只抽已附截圖或題幹的題目"
+            >
+              <Smartphone className="w-4 h-4 shrink-0" />
+              僅抽有圖/題幹 ({readyCountInSubject})
+            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
             <span
-              className={`inline-flex items-center gap-1 font-mono text-sm font-bold tabular-nums px-3 py-2 rounded-xl bg-[var(--surface)] border ${
+              className={`inline-flex items-center gap-1 font-mono text-sm font-bold tabular-nums px-2.5 py-2 rounded-xl bg-[var(--surface)] border ${
                 secondsLeft === 0 ? 'border-[var(--error)] text-[var(--error)]' : 'border-[var(--border)]'
               }`}
             >
@@ -258,17 +291,17 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </span>
             <button
               onClick={() => setTimerRunning((r) => !r)}
-              className="tap-scale min-h-[42px] inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-medium cursor-pointer"
+              className="tap-scale min-h-[40px] inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs sm:text-sm font-medium cursor-pointer"
             >
               {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              {timerRunning ? '暫停' : '計時'}
+              {timerRunning ? '暫停' : '選用計時'}
             </button>
             <button
               onClick={() => {
                 setTimerRunning(false);
                 setSecondsLeft(defaultSeconds);
               }}
-              className="tap-scale w-10 h-10 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--muted)] cursor-pointer"
+              className="tap-scale w-9 h-9 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center text-[var(--muted)] cursor-pointer"
               title="重置"
             >
               <RotateCcw className="w-4 h-4" />
@@ -286,16 +319,44 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
       {!activeEx ? (
         <div className="p-8 rounded-2xl bg-[var(--card)] border border-[var(--border)] text-center space-y-3">
-          <div className="text-base font-bold">此科目尚未匯入講義例題</div>
-          <p className="text-sm text-[var(--muted)]">
-            到「轉化」頁貼上 NotebookLM 筆記，系統會自動把所有【例題】與講義頁碼拆進來！
-          </p>
-          <button
-            onClick={onGotoConvert}
-            className="tap-scale min-h-[46px] px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
-          >
-            前往匯入 NotebookLM 筆記
-          </button>
+          {onlyReady && basePool.length > 0 ? (
+            <>
+              <div className="text-base font-bold">此科目目前還沒有已附截圖／題幹的題目</div>
+              <p className="text-sm text-[var(--muted)]">
+                可點上方「PDF 智慧切題」先幫幾題貼上題圖，或先切回全部題目。
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  onClick={() => setPdfModalOpen(true)}
+                  className="tap-scale min-h-[44px] px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
+                >
+                  開啟 PDF 智慧切題
+                </button>
+                <button
+                  onClick={() => {
+                    setOnlyReady(false);
+                    handleDrawNext(subjectFilter, false);
+                  }}
+                  className="tap-scale min-h-[44px] px-4 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-semibold cursor-pointer"
+                >
+                  顯示全部題目
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-base font-bold">此科目尚未匯入講義例題</div>
+              <p className="text-sm text-[var(--muted)]">
+                到「轉化」頁貼上 NotebookLM 筆記，系統會自動把所有【例題】與講義頁碼拆進來！
+              </p>
+              <button
+                onClick={onGotoConvert}
+                className="tap-scale min-h-[46px] px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
+              >
+                前往匯入 NotebookLM 筆記
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -382,29 +443,44 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 )}
 
                 {activeEx.questionImage ? (
-                  <div className="relative pt-1 space-y-1.5">
-                    <img
-                      src={activeEx.questionImage}
-                      alt={`${activeEx.exampleLabel} 題目截圖`}
-                      className="w-full max-h-[360px] object-contain rounded-xl border border-[var(--border)] bg-[var(--card)]"
-                    />
-                    <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                      <span>✓ 已附題目截圖（已自動同步至雲端，手機也能直接看題）</span>
+                  <div className="pt-1 space-y-2">
+                    <div
+                      onClick={() => {
+                        setZoomScale(1.5);
+                        setZoomImage({
+                          src: activeEx.questionImage!,
+                          title: `${activeEx.exampleLabel} (${activeEx.pageRef})`
+                        });
+                      }}
+                      className="relative -mx-2 sm:mx-0 rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in group"
+                      title="點擊放大檢視題目"
+                    >
+                      <img
+                        src={activeEx.questionImage}
+                        alt={`${activeEx.exampleLabel} 題目截圖`}
+                        className="w-full max-h-[440px] object-contain"
+                      />
+                      <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/65 text-white text-[11px] font-semibold backdrop-blur-xs">
+                        <ZoomIn className="w-3.5 h-3.5" /> 點圖放大
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                      <span className="truncate">✓ 已附題圖・已同步雲端</span>
                       <button
                         onClick={() => {
                           if (window.confirm('確定移除這題的題目截圖嗎？')) {
                             onUpdateExampleImage(activeEx.id, undefined);
                           }
                         }}
-                        className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
                       >
-                        <X className="w-3.5 h-3.5" /> 移除截圖
+                        <X className="w-3.5 h-3.5 shrink-0" /> 移除截圖
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div className="text-xs text-[var(--muted)]">
-                    💡 可點上方「<strong>PDF 智慧切題</strong>」一次自動切整章講義，或直接點右邊「附題目截圖」（電腦可直接 <code>Ctrl+V</code> 貼上）。
+                    💡 可點上方「<strong>PDF 智慧切題</strong>」一次框整章講義，或直接點右邊「附題目截圖」（電腦可直接 <code>Ctrl+V</code> 貼上）。
                   </div>
                 )}
               </div>
@@ -709,6 +785,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {ex.questionImage && (
+                          <span title="已附題目截圖">
+                            <ImageIcon className="w-3.5 h-3.5 text-[var(--primary)]" />
+                          </span>
+                        )}
                         <span className="text-[11px] text-[var(--muted)]">{dueLabel}</span>
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -739,6 +820,59 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Zoomable Question Image Lightbox */}
+      {zoomImage && (
+        <div
+          onClick={() => setZoomImage(null)}
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="px-4 py-3 bg-black/70 text-white flex items-center justify-between gap-2 shrink-0 border-b border-white/15"
+          >
+            <span className="text-sm font-bold truncate">{zoomImage.title}</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {([1, 1.5, 2] as const).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setZoomScale(sc)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                    zoomScale === sc
+                      ? 'bg-white text-slate-900'
+                      : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
+                >
+                  {Math.round(sc * 100)}%
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setZoomImage(null)}
+                className="ml-1 p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                aria-label="關閉放大檢視"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex-1 overflow-auto p-3 flex items-start justify-start sm:justify-center"
+          >
+            <img
+              src={zoomImage.src}
+              alt={zoomImage.title}
+              style={{ width: `${zoomScale * 100}%`, maxWidth: 'none' }}
+              className="rounded-xl bg-white shadow-2xl"
+            />
+          </div>
+          <div className="px-4 py-2 text-center text-[11px] text-white/70 shrink-0">
+            左右滑動可看放大細節・點上方按鈕切換倍率或關閉
           </div>
         </div>
       )}

@@ -466,12 +466,14 @@ export function pickSmartExample(
   exemptSubjects: Partial<Record<SubjectId, boolean>>,
   subjectFilter: SubjectId | 'all',
   currentId: string | null,
-  preferRear = true
+  preferRear = true,
+  onlyReady = false
 ): BlindExample | null {
   const allPool = examples.filter(
     (ex) =>
       !exemptSubjects[ex.subjectId] &&
-      (subjectFilter === 'all' || ex.subjectId === subjectFilter)
+      (subjectFilter === 'all' || ex.subjectId === subjectFilter) &&
+      (!onlyReady || Boolean(ex.questionImage || ex.questionText))
   );
   if (allPool.length === 0) return null;
 
