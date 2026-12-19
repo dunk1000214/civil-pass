@@ -9,6 +9,7 @@ import {
   FileUp,
   Hand,
   KeyRound,
+  Layers,
   Loader2,
   Plus,
   Scissors,
@@ -18,8 +19,14 @@ import {
   X
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
-import { autoMatchExampleId, detectQuestionsOnPage } from '../lib/geminiVision';
-import { BlindExample, SubjectId } from '../types';
+import {
+  AI_PROVIDER_META,
+  autoMatchExampleId,
+  detectQuestionsBatch,
+  VisionPageInput
+} from '../lib/geminiVision';
+import { stitchImagesVertically } from '../lib/imageStitch';
+import { AiVisionProvider, BlindExample, SubjectId, UserSettings } from '../types';
 
 // Belt-and-suspenders polyfill for iOS Safari lacking ES2025 Map.prototype.getOrInsertComputed
 if (typeof (Map.prototype as unknown as Record<string, unknown>).getOrInsertComputed !== 'function') {
@@ -62,6 +69,8 @@ interface CropBox {
   xmax: number;
   /** Existing BlindExample.id, '__new__' to create new, or '' unassigned */
   targetExampleId: string;
+  /** When target example already has an image: 'append' stitches below, 'replace' overwrites */
+  mergeMode?: 'append' | 'replace';
   source: 'ai' | 'manual';
 }
 
@@ -90,8 +99,13 @@ interface PdfCropperModalProps {
   open: boolean;
   examples: BlindExample[];
   defaultSubjectId: SubjectId;
-  geminiApiKey: string;
-  onSaveGeminiKey: (key: string) => void;
+  settings: UserSettings;
+  onSaveAiConfig: (patch: {
+    aiVisionProvider?: AiVisionProvider;
+    geminiApiKey?: string;
+    groqApiKey?: string;
+    openrouterApiKey?: string;
+  }) => void;
   onBatchImport: (attachments: BatchImageAttachment[], newExamples: BlindExample[]) => void;
   onClose: () => void;
 }
@@ -100,8 +114,8 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   open,
   examples,
   defaultSubjectId,
-  geminiApiKey,
-  onSaveGeminiKey,
+  settings,
+  onSaveAiConfig,
   onBatchImport,
   onClose
 }) => {
@@ -119,9 +133,16 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [drawMode, setDrawMode] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+  // Explicit manual target picker so manual boxes NEVER randomly guess a wrong chapter!
+  const [manualTargetId, setManualTargetId] = useState<string>('');
 
-  // API key inline input
-  const [keyDraft, setKeyDraft] = useState<string>(geminiApiKey);
+  // Multi-provider AI state
+  const [provider, setProvider] = useState<AiVisionProvider>(
+    settings.aiVisionProvider || 'gemini'
+  );
+  const [geminiDraft, setGeminiDraft] = useState<string>(settings.geminiApiKey || '');
+  const [groqDraft, setGroqDraft] = useState<string>(settings.groqApiKey || '');
+  const [openrouterDraft, setOpenrouterDraft] = useState<string>(settings.openrouterApiKey || '');
   const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
 
   // AI scanning state
@@ -129,7 +150,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [aiStatus, setAiStatus] = useState<string>('');
   const [aiError, setAiError] = useState<string>('');
   const [rangeStart, setRangeStart] = useState<number>(1);
-  const [rangeEnd, setRangeEnd] = useState<number>(10);
+  const [rangeEnd, setRangeEnd] = useState<number>(12);
   const [skipUnmatched, setSkipUnmatched] = useState<boolean>(true);
   const abortBatchRef = useRef<boolean>(false);
 
@@ -140,8 +161,16 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setKeyDraft(geminiApiKey);
-  }, [geminiApiKey]);
+    setProvider(settings.aiVisionProvider || 'gemini');
+    setGeminiDraft(settings.geminiApiKey || '');
+    setGroqDraft(settings.groqApiKey || '');
+    setOpenrouterDraft(settings.openrouterApiKey || '');
+  }, [
+    settings.aiVisionProvider,
+    settings.geminiApiKey,
+    settings.groqApiKey,
+    settings.openrouterApiKey
+  ]);
 
   useEffect(() => {
     setSubjectId(defaultSubjectId);
@@ -151,11 +180,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const matchPool = subjectExamples.length > 0 ? subjectExamples : examples;
   const imagedCount = matchPool.filter((e) => Boolean(e.questionImage)).length;
   const missingCount = matchPool.length - imagedCount;
-  // Sort dropdown: missing-image examples first so manual assignment is super fast
   const orderedMatchPool = [
     ...matchPool.filter((e) => !e.questionImage),
     ...matchPool.filter((e) => Boolean(e.questionImage))
   ];
+
+  const activeApiKey =
+    provider === 'groq'
+      ? groqDraft.trim()
+      : provider === 'openrouter'
+        ? openrouterDraft.trim()
+        : geminiDraft.trim();
 
   const renderPageToCanvas = useCallback(
     async (doc: pdfjsLib.PDFDocumentProxy, targetPage: number) => {
@@ -207,7 +242,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       setNumPages(doc.numPages);
       setPageNum(1);
       setRangeStart(1);
-      setRangeEnd(Math.min(doc.numPages, 15));
+      setRangeEnd(Math.min(doc.numPages, 12));
       setBoxes([]);
       setSelectedBoxId(null);
     } catch (err) {
@@ -217,7 +252,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     }
   };
 
-  /** Renders any page offscreen and returns a JPEG data URL suitable for Gemini Vision or cropping */
+  /** Renders any page offscreen and returns a Canvas */
   const renderPageOffscreen = async (
     doc: pdfjsLib.PDFDocumentProxy,
     pNum: number,
@@ -235,76 +270,162 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     return off;
   };
 
-  const scanSinglePage = async (
+  /** Produces a lightweight 800px-wide JPEG (~55KB) for fast AI bounding-box detection */
+  const renderPageForAi = async (
+    doc: pdfjsLib.PDFDocumentProxy,
+    pNum: number
+  ): Promise<VisionPageInput> => {
+    const page = await doc.getPage(pNum);
+    const baseVp = page.getViewport({ scale: 1 });
+    const scale = Math.min(1.2, 800 / Math.max(1, baseVp.width));
+    const viewport = page.getViewport({ scale });
+    const off = document.createElement('canvas');
+    off.width = Math.round(viewport.width);
+    off.height = Math.round(viewport.height);
+    const ctx = off.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, off.width, off.height);
+    await page.render({ canvasContext: ctx, viewport, canvas: off }).promise;
+    return {
+      pageNum: pNum,
+      dataUrl: off.toDataURL('image/jpeg', 0.65)
+    };
+  };
+
+  /**
+   * 0ms, 0-quota local check: if the PDF contains embedded OCR text inside the user's manual box,
+   * extract the question label (e.g. "例題2-14") automatically!
+   */
+  const tryMatchManualBoxFromPdfText = async (
     pNum: number,
+    ymin: number,
+    xmin: number,
+    ymax: number,
+    xmax: number
+  ): Promise<{ matchedId: string; label: string } | null> => {
+    if (!pdfDoc) return null;
+    try {
+      const page = await pdfDoc.getPage(pNum);
+      const vp = page.getViewport({ scale: 1 });
+      const textContent = await page.getTextContent();
+      if (!textContent.items || textContent.items.length === 0) return null;
+
+      const snippets: string[] = [];
+      for (const rawItem of textContent.items) {
+        if (!('str' in rawItem) || !rawItem.str.trim()) continue;
+        const tx = rawItem.transform;
+        const xNorm = (tx[4] / vp.width) * 1000;
+        const yNorm = ((vp.height - tx[5]) / vp.height) * 1000;
+        if (xNorm >= xmin - 30 && xNorm <= xmax + 30 && yNorm >= ymin - 30 && yNorm <= ymax + 30) {
+          snippets.push(rawItem.str);
+        }
+      }
+      const joined = snippets.join(' ');
+      if (!joined) return null;
+      const m = joined.match(/(?:例題|範例|習題|考題)\s*\d+(?:\s*[-–.]\s*\d+)?/);
+      if (!m) return null;
+      const label = m[0].replace(/\s+/g, '');
+      const matchedId = autoMatchExampleId(label, matchPool);
+      if (matchedId) {
+        return { matchedId, label };
+      }
+    } catch {
+      // Pure scanned PDF without text layer — safely ignore
+    }
+    return null;
+  };
+
+  const scanPagesChunk = async (
+    pageNums: number[],
     activeKey: string
   ): Promise<{ found: number; matched: number; modelUsed: string }> => {
-    if (!pdfDoc) return { found: 0, matched: 0, modelUsed: '' };
-    const offCanvas = await renderPageOffscreen(pdfDoc, pNum, 1.35);
-    const dataUrl = offCanvas.toDataURL('image/jpeg', 0.8);
+    if (!pdfDoc || pageNums.length === 0) return { found: 0, matched: 0, modelUsed: '' };
+    const pageInputs = await Promise.all(pageNums.map((p) => renderPageForAi(pdfDoc, p)));
     const candidateLabels = matchPool.map((e) => e.exampleLabel);
 
     let result;
     try {
-      result = await detectQuestionsOnPage(activeKey, dataUrl, candidateLabels);
+      result = await detectQuestionsBatch(
+        { provider, apiKey: activeKey },
+        pageInputs,
+        candidateLabels
+      );
     } catch (err) {
       if (err instanceof Error && err.message === 'RATE_LIMIT') {
-        setAiStatus(`第 ${pNum} 頁觸發免費額度節流，自動等待 6 秒後重試...`);
+        setAiStatus(`觸發免費額度節流，自動等待 6 秒後重試...`);
         await new Promise((r) => setTimeout(r, 6000));
-        result = await detectQuestionsOnPage(activeKey, dataUrl, candidateLabels);
+        result = await detectQuestionsBatch(
+          { provider, apiKey: activeKey },
+          pageInputs,
+          candidateLabels
+        );
       } else {
         throw err;
       }
     }
 
+    const pageSet = new Set(pageNums);
     let matchedCount = 0;
-    const newBoxes: CropBox[] = result.boxes.map((d, idx) => {
-      const matchedId = autoMatchExampleId(d.label, matchPool);
-      if (matchedId) matchedCount += 1;
-      const fallbackTarget = skipUnmatched && matchPool.length > 0 ? '' : '__new__';
-      return {
-        id: `ai_${pNum}_${Date.now()}_${idx}`,
-        pageNum: pNum,
-        label: d.label || `第 ${pNum} 頁題目 ${idx + 1}`,
-        ymin: d.box_2d[0],
-        xmin: d.box_2d[1],
-        ymax: d.box_2d[2],
-        xmax: d.box_2d[3],
-        targetExampleId: matchedId || fallbackTarget,
-        source: 'ai'
-      };
-    });
+    const newBoxes: CropBox[] = result.boxes
+      .filter((d) => pageSet.has(d.pageNum))
+      .map((d, idx) => {
+        const matchedId = autoMatchExampleId(d.label, matchPool);
+        if (matchedId) matchedCount += 1;
+        const fallbackTarget = skipUnmatched && matchPool.length > 0 ? '' : '__new__';
+        return {
+          id: `ai_${d.pageNum}_${Date.now()}_${idx}`,
+          pageNum: d.pageNum,
+          label: d.label || `第 ${d.pageNum} 頁題目 ${idx + 1}`,
+          ymin: d.box_2d[0],
+          xmin: d.box_2d[1],
+          ymax: d.box_2d[2],
+          xmax: d.box_2d[3],
+          targetExampleId: matchedId || fallbackTarget,
+          mergeMode: 'replace',
+          source: 'ai'
+        };
+      });
 
     setBoxes((prev) => [
-      // Replace previous AI boxes on this page while keeping manual boxes
-      ...prev.filter((b) => !(b.pageNum === pNum && b.source === 'ai')),
+      ...prev.filter((b) => !(pageSet.has(b.pageNum) && b.source === 'ai')),
       ...newBoxes
     ]);
     return { found: newBoxes.length, matched: matchedCount, modelUsed: result.modelUsed };
   };
 
+  const ensureProviderSaved = () => {
+    onSaveAiConfig({
+      aiVisionProvider: provider,
+      geminiApiKey: geminiDraft.trim(),
+      groqApiKey: groqDraft.trim(),
+      openrouterApiKey: openrouterDraft.trim()
+    });
+  };
+
   const handleAiScanCurrentPage = async () => {
-    const activeKey = (keyDraft || geminiApiKey).trim();
-    if (!activeKey) {
+    if (!activeApiKey) {
       setShowKeyInput(true);
-      setAiError('請先貼上免費的 Gemini API Key 才能啟動 AI 自動切題。');
+      setAiError(`請先貼上免費的 ${AI_PROVIDER_META[provider].short} API Key 才能啟動 AI 自動切題。`);
       return;
     }
-    if (activeKey !== geminiApiKey) {
-      onSaveGeminiKey(activeKey);
-    }
+    ensureProviderSaved();
     setAiBusy(true);
     setAiError('');
-    setAiStatus(`✨ 正在用 Gemini 辨識第 ${pageNum} 頁的題目與圖示...`);
+    setAiStatus(`✨ 正在用 ${AI_PROVIDER_META[provider].short} 極速辨識第 ${pageNum} 頁...`);
     try {
-      const { found, matched, modelUsed } = await scanSinglePage(pageNum, activeKey);
+      const { found, matched, modelUsed } = await scanPagesChunk([pageNum], activeApiKey);
       setAiStatus(
         found > 0
-          ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、自動配對 ${matched} 題！可直接拖拉框角微調。`
-          : `第 ${pageNum} 頁未偵測到新題目（${modelUsed}），也可手動拉框。`
+          ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、配對 ${matched} 題！`
+          : `第 ${pageNum} 頁未偵測到新題目（${modelUsed}），可切「手動拉框」自行框選。`
       );
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI 辨識失敗');
+      const msg = err instanceof Error ? err.message : 'AI 辨識失敗';
+      setAiError(
+        msg === 'RATE_LIMIT'
+          ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限！建議點上方「AI 引擎設定」改切 Groq（免費 1,000 次/天）或改用「手動拉框」。`
+          : msg
+      );
       setAiStatus('');
     } finally {
       setAiBusy(false);
@@ -313,18 +434,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
 
   const handleAiBatchScan = async () => {
     if (!pdfDoc) return;
-    const activeKey = (keyDraft || geminiApiKey).trim();
-    if (!activeKey) {
+    if (!activeApiKey) {
       setShowKeyInput(true);
-      setAiError('請先貼上免費的 Gemini API Key 才能啟動 AI 批次切題。');
+      setAiError(`請先貼上免費的 ${AI_PROVIDER_META[provider].short} API Key 才能啟動 AI 批次切題。`);
       return;
     }
-    if (activeKey !== geminiApiKey) {
-      onSaveGeminiKey(activeKey);
-    }
+    ensureProviderSaved();
 
     const start = Math.max(1, Math.min(numPages, rangeStart));
     const end = Math.max(start, Math.min(numPages, rangeEnd));
+    const chunkSize = AI_PROVIDER_META[provider].batchSize;
+
     abortBatchRef.current = false;
     setAiBusy(true);
     setAiError('');
@@ -332,20 +452,24 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     let totalMatched = 0;
 
     try {
-      for (let p = start; p <= end; p++) {
+      for (let p = start; p <= end; p += chunkSize) {
         if (abortBatchRef.current) {
           setAiStatus(`已停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`);
           break;
         }
-        setPageNum(p);
+        const chunk: number[] = [];
+        for (let k = p; k < p + chunkSize && k <= end; k++) chunk.push(k);
+        setPageNum(chunk[0]);
         setAiStatus(
-          `🚀 AI 批次掃描中：第 ${p} / ${end} 頁（偵測 ${totalFound} 題・已配對 ${totalMatched} 題）...`
+          chunk.length > 1
+            ? `🚀 ${AI_PROVIDER_META[provider].short} 打包掃描第 ${chunk[0]}～${chunk[chunk.length - 1]} / ${end} 頁（4頁合1次請求・已配對 ${totalMatched} 題）...`
+            : `🚀 ${AI_PROVIDER_META[provider].short} 掃描中：第 ${chunk[0]} / ${end} 頁（已配對 ${totalMatched} 題）...`
         );
-        const res = await scanSinglePage(p, activeKey);
+        const res = await scanPagesChunk(chunk, activeApiKey);
         totalFound += res.found;
         totalMatched += res.matched;
-        if (p < end && !abortBatchRef.current) {
-          await new Promise((r) => setTimeout(r, 500));
+        if (p + chunkSize <= end && !abortBatchRef.current) {
+          await new Promise((r) => setTimeout(r, 350));
         }
       }
       if (!abortBatchRef.current) {
@@ -354,7 +478,12 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         );
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : '批次辨識中斷');
+      const msg = err instanceof Error ? err.message : '批次辨識中斷';
+      setAiError(
+        msg === 'RATE_LIMIT'
+          ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限！建議點上方「AI 引擎設定」改切 Groq（免費 1,000 次/天）或改用「手動拉框」。`
+          : msg
+      );
     } finally {
       setAiBusy(false);
     }
@@ -460,37 +589,62 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     }
   };
 
-  const handleOverlayPointerUp = () => {
+  const handleOverlayPointerUp = async () => {
     if (!drag) return;
-    if (drag.kind === 'draw') {
-      const xmin = Math.min(drag.startX, drag.curX);
-      const xmax = Math.max(drag.startX, drag.curX);
-      const ymin = Math.min(drag.startY, drag.curY);
-      const ymax = Math.max(drag.startY, drag.curY);
-      if (xmax - xmin >= 35 && ymax - ymin >= 25) {
-        const countOnPage = boxes.filter((b) => b.pageNum === pageNum).length;
-        const usedIds = new Set(boxes.map((b) => b.targetExampleId));
-        const nextMissing = orderedMatchPool.find(
-          (e) => !e.questionImage && !usedIds.has(e.id)
-        );
-        const newBox: CropBox = {
-          id: `man_${pageNum}_${Date.now()}`,
-          pageNum,
-          label: nextMissing
-            ? nextMissing.exampleLabel.replace(/[【】]/g, '')
-            : `第 ${pageNum} 頁・題目 ${countOnPage + 1}`,
-          ymin,
-          xmin,
-          ymax,
-          xmax,
-          targetExampleId: nextMissing ? nextMissing.id : '__new__',
-          source: 'manual'
-        };
-        setBoxes((prev) => [...prev, newBox]);
-        setSelectedBoxId(newBox.id);
+    const finishedDrag = drag;
+    setDrag(null);
+
+    if (finishedDrag.kind !== 'draw') return;
+    const xmin = Math.min(finishedDrag.startX, finishedDrag.curX);
+    const xmax = Math.max(finishedDrag.startX, finishedDrag.curX);
+    const ymin = Math.min(finishedDrag.startY, finishedDrag.curY);
+    const ymax = Math.max(finishedDrag.startY, finishedDrag.curY);
+    if (xmax - xmin < 35 || ymax - ymin < 25) return;
+
+    const countOnPage = boxes.filter((b) => b.pageNum === pageNum).length;
+
+    // 1. Check if user explicitly selected a target question in the manual quick-picker
+    let chosenTargetId = manualTargetId;
+    let chosenLabel = `第 ${pageNum} 頁・手動框 ${countOnPage + 1}`;
+    let chosenMerge: 'append' | 'replace' = 'replace';
+
+    if (chosenTargetId && chosenTargetId !== '__new__') {
+      const pickedEx = matchPool.find((e) => e.id === chosenTargetId);
+      if (pickedEx) {
+        chosenLabel = pickedEx.exampleLabel.replace(/[【】]/g, '');
+        if (pickedEx.questionImage) chosenMerge = 'append';
+        // Auto-advance the manual picker to the very next example in order!
+        const idx = matchPool.findIndex((e) => e.id === chosenTargetId);
+        const nextEx = idx >= 0 ? matchPool[idx + 1] : undefined;
+        setManualTargetId(nextEx ? nextEx.id : '');
+      }
+    } else if (!chosenTargetId) {
+      // 2. Try 0ms local PDF text-layer match (if PDF has OCR text) — never guess an unrelated chapter!
+      const textMatched = await tryMatchManualBoxFromPdfText(pageNum, ymin, xmin, ymax, xmax);
+      if (textMatched) {
+        chosenTargetId = textMatched.matchedId;
+        chosenLabel = textMatched.label;
+        const pickedEx = matchPool.find((e) => e.id === chosenTargetId);
+        if (pickedEx?.questionImage) chosenMerge = 'append';
+      } else {
+        chosenTargetId = ''; // Leave clearly unassigned so user picks in dropdown without mislabeling
       }
     }
-    setDrag(null);
+
+    const newBox: CropBox = {
+      id: `man_${pageNum}_${Date.now()}`,
+      pageNum,
+      label: chosenLabel,
+      ymin,
+      xmin,
+      ymax,
+      xmax,
+      targetExampleId: chosenTargetId,
+      mergeMode: chosenMerge,
+      source: 'manual'
+    };
+    setBoxes((prev) => [...prev, newBox]);
+    setSelectedBoxId(newBox.id);
   };
 
   const handleConfirmImport = async () => {
@@ -501,26 +655,18 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setImporting(true);
     setAiError('');
     try {
-      // Group by pageNum so each PDF page is rendered only once at high resolution
       const pageSet = Array.from(new Set(validBoxes.map((b) => b.pageNum)));
       const pageCanvases = new Map<number, HTMLCanvasElement>();
       for (const p of pageSet) {
         pageCanvases.set(p, await renderPageOffscreen(pdfDoc, p, 2.0));
       }
 
-      const attachments: BatchImageAttachment[] = [];
-      const newExamples: BlindExample[] = [];
-      const now = new Date().toISOString();
-      const baseChapter = pdfName.replace(/\.pdf$/i, '') || 'PDF 講義切題';
-
-      validBoxes.forEach((box, idx) => {
-        const srcCanvas = pageCanvases.get(box.pageNum);
-        if (!srcCanvas) return;
+      const cropBoxToDataUrl = (box: CropBox): string => {
+        const srcCanvas = pageCanvases.get(box.pageNum)!;
         const sx = Math.round((box.xmin / 1000) * srcCanvas.width);
         const sy = Math.round((box.ymin / 1000) * srcCanvas.height);
         const sw = Math.max(20, Math.round(((box.xmax - box.xmin) / 1000) * srcCanvas.width));
         const sh = Math.max(20, Math.round(((box.ymax - box.ymin) / 1000) * srcCanvas.height));
-
         const maxW = 960;
         const scale = sw > maxW ? maxW / sw : 1;
         const out = document.createElement('canvas');
@@ -530,39 +676,71 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, out.width, out.height);
         ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
-        const imageData = out.toDataURL('image/jpeg', 0.78);
+        return out.toDataURL('image/jpeg', 0.78);
+      };
 
-        if (box.targetExampleId === '__new__') {
-          newExamples.push({
-            id: `pdf_ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-            subjectId,
-            chapter: baseChapter,
-            typeTitle: `${getSubjectById(subjectId).short}・PDF 切題`,
-            typeIndex: idx + 1,
-            totalTypes: validBoxes.length,
-            exampleLabel: box.label.startsWith('【') ? box.label : `【${box.label}】`,
-            pageRef: `PDF p.${box.pageNum}`,
-            summaryAndAnswer: '（請核對講義解答，或後續從 NotebookLM 補入詳解）',
-            hint1Direction: '先辨識結構類型、邊界條件與受力／求解目標。',
-            hint2Formulas: '列出本題型核心公式並檢查單位一致性。',
-            hint3Sop: '依標準步驟列出平衡、變形相容或規範檢核式。',
-            hint4Trap: '檢查正負號、單位換算與規範折減係數。',
-            status: 'untested',
-            lastMode: null,
-            lastPracticed: null,
-            questionImage: imageData,
-            updatedAt: now
-          });
+      // Group boxes by targetExampleId so multi-page crops for the SAME question auto-stitch!
+      const groupedByTarget = new Map<string, CropBox[]>();
+      const newBoxes: CropBox[] = [];
+      validBoxes.forEach((b) => {
+        if (b.targetExampleId === '__new__') {
+          newBoxes.push(b);
         } else {
-          attachments.push({ exampleId: box.targetExampleId, imageData });
+          const list = groupedByTarget.get(b.targetExampleId) || [];
+          list.push(b);
+          groupedByTarget.set(b.targetExampleId, list);
         }
       });
+
+      const attachments: BatchImageAttachment[] = [];
+      for (const [exampleId, group] of groupedByTarget.entries()) {
+        // Sort by pageNum then vertical position (top to bottom)
+        const sorted = [...group].sort((a, b) =>
+          a.pageNum !== b.pageNum ? a.pageNum - b.pageNum : a.ymin - b.ymin
+        );
+        const crops = sorted.map(cropBoxToDataUrl);
+        const existingEx = examples.find((e) => e.id === exampleId);
+        const shouldAppendToOld =
+          Boolean(existingEx?.questionImage) &&
+          sorted.some((b) => b.mergeMode === 'append');
+
+        const toStitch = shouldAppendToOld
+          ? [existingEx!.questionImage!, ...crops]
+          : crops;
+
+        const finalImg =
+          toStitch.length > 1 ? await stitchImagesVertically(toStitch, 960) : toStitch[0];
+        attachments.push({ exampleId, imageData: finalImg });
+      }
+
+      const now = new Date().toISOString();
+      const baseChapter = pdfName.replace(/\.pdf$/i, '') || 'PDF 講義切題';
+      const newExamples: BlindExample[] = newBoxes.map((box, idx) => ({
+        id: `pdf_ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        subjectId,
+        chapter: baseChapter,
+        typeTitle: `${getSubjectById(subjectId).short}・PDF 切題`,
+        typeIndex: idx + 1,
+        totalTypes: newBoxes.length,
+        exampleLabel: box.label.startsWith('【') ? box.label : `【${box.label}】`,
+        pageRef: `PDF p.${box.pageNum}`,
+        summaryAndAnswer: '（請核對講義解答，或後續從 NotebookLM 補入詳解）',
+        hint1Direction: '先辨識結構類型、邊界條件與受力／求解目標。',
+        hint2Formulas: '列出本題型核心公式並檢查單位一致性。',
+        hint3Sop: '依標準步驟列出平衡、變形相容或規範檢核式。',
+        hint4Trap: '檢查正負號、單位換算與規範折減係數。',
+        status: 'untested',
+        lastMode: null,
+        lastPracticed: null,
+        questionImage: cropBoxToDataUrl(box),
+        updatedAt: now
+      }));
 
       onBatchImport(attachments, newExamples);
       setBoxes([]);
       setSelectedBoxId(null);
       setAiStatus(
-        `✓ 已成功匯入 ${validBoxes.length} 題並清空清單！可繼續翻頁框選下一章，或點右上角 ✕ 回去刷題。`
+        `✓ 已成功匯入 ${attachments.length + newExamples.length} 題並清空清單！可繼續翻頁框選，或點右上角 ✕ 回去刷題。`
       );
     } catch (err) {
       setAiError(`匯入失敗：${err instanceof Error ? err.message : '未知錯誤'}`);
@@ -583,7 +761,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             <Scissors className="w-5 h-5 text-[var(--primary)] shrink-0" />
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold truncate">
-                PDF 智慧切題（AI 自動辨識 ＋ 手動拉框微調）
+                PDF 智慧切題（AI 極速批次 ＋ 手動拉框 ＋ 跨頁合併）
               </h3>
               <p className="text-[11px] text-[var(--muted)] truncate">
                 講義 PDF 僅在瀏覽器本機處理，切完後只存題目截圖並自動同步雲端
@@ -594,7 +772,10 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
           <div className="flex items-center gap-2">
             <select
               value={subjectId}
-              onChange={(e) => setSubjectId(e.target.value as SubjectId)}
+              onChange={(e) => {
+                setSubjectId(e.target.value as SubjectId);
+                setManualTargetId('');
+              }}
               className="px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)]"
             >
               {SUBJECTS.map((s) => (
@@ -607,14 +788,15 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             <button
               onClick={() => setShowKeyInput((v) => !v)}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                geminiApiKey
+                activeApiKey
                   ? 'bg-[var(--card)] border-[var(--border)] text-[var(--fg)]'
                   : 'bg-[var(--card)] border-[var(--warning)] text-[var(--warning)]'
               }`}
-              title="設定 Gemini API Key"
+              title="切換 AI 引擎與 API Key"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              {geminiApiKey ? '已設 API Key' : '設定 API Key'}
+              {AI_PROVIDER_META[provider].short}
+              {activeApiKey ? ' ✓' : ' 設定'}
             </button>
 
             <button
@@ -627,39 +809,67 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
           </div>
         </div>
 
-        {/* Optional Inline API Key Panel */}
+        {/* Multi-Provider AI Engine & Key Panel */}
         {showKeyInput && (
-          <div className="px-4 py-3 bg-[var(--bg)] border-b border-[var(--border)] space-y-2 shrink-0">
+          <div className="px-4 py-3 bg-[var(--bg)] border-b border-[var(--border)] space-y-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['gemini', 'groq', 'openrouter'] as AiVisionProvider[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setProvider(p)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                    provider === p
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                      : 'bg-[var(--card)] text-[var(--fg)] border-[var(--border)]'
+                  }`}
+                >
+                  {AI_PROVIDER_META[p].short}
+                  {p === 'groq' ? '（推薦・1000次/天）' : p === 'gemini' ? '（4頁合1）' : ''}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold">
-                免費取得 Gemini API Key（30 秒）：登入 Google AI Studio → 點「Create API Key」→ 複製貼上
-              </span>
+              <span className="text-[var(--muted)]">{AI_PROVIDER_META[provider].quotaHint}</span>
               <a
-                href="https://aistudio.google.com/apikey"
+                href={AI_PROVIDER_META[provider].keyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:underline"
+                className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:underline shrink-0"
               >
-                開啟 Google AI Studio <ExternalLink className="w-3.5 h-3.5" />
+                免費取得 {AI_PROVIDER_META[provider].short} Key <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
+
             <div className="flex items-center gap-2">
               <input
                 type="password"
-                value={keyDraft}
-                onChange={(e) => setKeyDraft(e.target.value)}
-                placeholder="貼上 AIzaSy... 開頭的 Gemini API Key"
+                value={
+                  provider === 'groq'
+                    ? groqDraft
+                    : provider === 'openrouter'
+                      ? openrouterDraft
+                      : geminiDraft
+                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (provider === 'groq') setGroqDraft(v);
+                  else if (provider === 'openrouter') setOpenrouterDraft(v);
+                  else setGeminiDraft(v);
+                }}
+                placeholder={AI_PROVIDER_META[provider].keyPlaceholder}
                 className="flex-1 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-mono"
               />
               <button
                 onClick={() => {
-                  onSaveGeminiKey(keyDraft.trim());
+                  ensureProviderSaved();
                   setShowKeyInput(false);
                   setAiError('');
                 }}
                 className="px-3.5 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold cursor-pointer"
               >
-                儲存 Key
+                儲存設定
               </button>
             </div>
           </div>
@@ -672,9 +882,9 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
               {loadingPdf ? <Loader2 className="w-8 h-8 animate-spin" /> : <FileUp className="w-8 h-8" />}
             </div>
             <div className="space-y-1 max-w-md">
-              <div className="text-base font-bold">選擇一章講義掃描 PDF 開始切題</div>
+              <div className="text-base font-bold">選擇講義掃描 PDF 開始切題</div>
               <p className="text-xs text-[var(--muted)] leading-relaxed">
-                匯入後可用 <strong>AI 一鍵自動框出題目與圖示（自動避開解答）</strong>，也能直接在畫面上用滑鼠或手指拉框微調，最後一鍵配對進你的盲測題庫！
+                支援 <strong>手動拉框依序貼題</strong>（最快、免額度）與 <strong>AI 極速批次偵測</strong>（Gemini 4頁合1／Groq 免費 1,000 次/天），還支援跨頁例題自動上下合併！
               </p>
             </div>
             <label className="tap-scale inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer shadow-sm">
@@ -756,7 +966,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                     ) : (
                       <Sparkles className="w-3.5 h-3.5" />
                     )}
-                    AI 偵測本頁
+                    {AI_PROVIDER_META[provider].short} 偵測本頁
                   </button>
 
                   {!aiBusy ? (
@@ -803,37 +1013,61 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                 </div>
               </div>
 
-              {/* Manual Draw vs Scroll Mode Toggle Bar */}
-              <div className="px-3 py-1.5 bg-[var(--card)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                  <button
-                    type="button"
-                    onClick={() => setDrawMode(false)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      !drawMode
-                        ? 'bg-[var(--primary)] text-[var(--primary-fg)] shadow-sm'
-                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
-                    }`}
-                  >
-                    <Hand className="w-3.5 h-3.5" /> 捲動瀏覽
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDrawMode(true)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      drawMode
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
-                    }`}
-                  >
-                    <Scissors className="w-3.5 h-3.5" /> 手動拉框
-                  </button>
+              {/* Manual Draw vs Scroll Mode Toggle + Manual Target Quick-Picker */}
+              <div className="px-3 py-2 bg-[var(--card)] border-b border-[var(--border)] space-y-2 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                    <button
+                      type="button"
+                      onClick={() => setDrawMode(false)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        !drawMode
+                          ? 'bg-[var(--primary)] text-[var(--primary-fg)] shadow-sm'
+                          : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                      }`}
+                    >
+                      <Hand className="w-3.5 h-3.5" /> 捲動瀏覽
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDrawMode(true)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        drawMode
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                      }`}
+                    >
+                      <Scissors className="w-3.5 h-3.5" /> 手動拉框
+                    </button>
+                  </div>
+                  <span className="text-[11px] text-[var(--muted)]">
+                    {drawMode
+                      ? '✂️ 框完會自動跳下一題，點框上 ✕ 可秒刪'
+                      : '👆 捲動模式不會誤畫框，點「手動拉框」即可自己框題'}
+                  </span>
                 </div>
-                <span className="text-[11px] text-[var(--muted)]">
-                  {drawMode
-                    ? '✂️ 在題目上按住拖拉畫框（含圖、避開解答），點框上 ✕ 可秒刪'
-                    : '👆 目前為捲動模式（不會誤畫框），要自己框題請點左邊「手動拉框」'}
-                </span>
+
+                {drawMode && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                      下一框配對至：
+                    </span>
+                    <select
+                      value={manualTargetId}
+                      onChange={(e) => setManualTargetId(e.target.value)}
+                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                    >
+                      <option value="">（畫完後再手動選題 — 不自動亂猜）</option>
+                      <option value="__new__">＋ 直接建立為新盲測題</option>
+                      {matchPool.map((ex) => (
+                        <option key={ex.id} value={ex.id}>
+                          {ex.questionImage ? '✓[已有圖/可合併] ' : '○[缺圖] '}
+                          {ex.exampleLabel} ({ex.pageRef})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               {(aiStatus || aiError) && (
@@ -959,7 +1193,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
               <div className="px-3.5 py-2.5 border-b border-[var(--border)] space-y-1.5 shrink-0">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-bold">
-                    待匯入框 ({boxes.length} 題，預計匯入 {readyCount} 題)
+                    待匯入框 ({boxes.length} 框，預計匯入 {readyCount} 框)
                   </div>
                   {boxes.length > 0 && (
                     <button
@@ -976,7 +1210,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                   )}
                 </div>
                 <div className="text-[11px] text-[var(--muted)]">
-                  本科目題庫進度：
+                  本科目進度：
                   <span className="font-semibold text-[var(--success)]">✓ 已有圖 {imagedCount} 題</span>
                   {' ／ '}
                   <span className="font-semibold text-[var(--fg)]">尚缺圖 {missingCount} 題</span>
@@ -997,13 +1231,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                   <div className="p-4 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--border)] text-center space-y-1.5">
                     <div className="text-xs font-semibold">目前沒有待匯入的題框</div>
                     <p className="text-[11px] text-[var(--muted)] leading-relaxed">
-                      可點「<strong>✂️ 手動拉框</strong>」直接在頁面上自己框題（最快！），或點「<strong>✨ AI 偵測本頁</strong>」。
+                      建議點「<strong>✂️ 手動拉框</strong>」選好起始題號後依序畫框（最快、無額度限制）；或點上方 AI 偵測。跨頁題只要兩個框選同一題，系統會<strong>自動上下合併成一張圖</strong>！
                     </p>
                   </div>
                 ) : (
                   boxes.map((box) => {
                     const isSel = box.id === selectedBoxId;
                     const matchedEx = matchPool.find((e) => e.id === box.targetExampleId);
+                    const sameTargetCount =
+                      box.targetExampleId && box.targetExampleId !== '__new__'
+                        ? boxes.filter((b) => b.targetExampleId === box.targetExampleId).length
+                        : 0;
                     return (
                       <div
                         key={box.id}
@@ -1049,30 +1287,41 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                           </button>
                         </div>
 
-                        <div onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-between mb-0.5">
+                        <div onClick={(e) => e.stopPropagation()} className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-1">
                             <label className="text-[10px] text-[var(--muted)]">
                               配對至盲測題庫：
                             </label>
-                            {matchedEx?.questionImage && (
-                              <span className="text-[10px] font-semibold text-[var(--warning)]">
-                                已有舊圖（匯入將覆蓋）
+                            {sameTargetCount >= 2 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600">
+                                <Layers className="w-3 h-3" /> 跨頁自動上下合併（{sameTargetCount}框）
                               </span>
                             )}
                           </div>
                           <select
                             value={box.targetExampleId}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              const nextEx = matchPool.find((x) => x.id === nextId);
                               setBoxes((prev) =>
                                 prev.map((b) =>
-                                  b.id === box.id ? { ...b, targetExampleId: e.target.value } : b
+                                  b.id === box.id
+                                    ? {
+                                        ...b,
+                                        targetExampleId: nextId,
+                                        label: nextEx
+                                          ? nextEx.exampleLabel.replace(/[【】]/g, '')
+                                          : b.label,
+                                        mergeMode: nextEx?.questionImage ? 'append' : 'replace'
+                                      }
+                                    : b
                                 )
-                              )
-                            }
+                              );
+                            }}
                             className="w-full px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
                           >
+                            <option value="">（尚未選題 — 請選擇要貼給哪一題）</option>
                             <option value="__new__">＋ 建立為新盲測題（{getSubjectById(subjectId).short}）</option>
-                            <option value="">（略過，不匯入）</option>
                             {orderedMatchPool.map((ex) => (
                               <option key={ex.id} value={ex.id}>
                                 {ex.questionImage ? '✓[已有圖] ' : '○[缺圖] '}
@@ -1080,6 +1329,46 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                               </option>
                             ))}
                           </select>
+
+                          {/* When target already has an image, let user choose Append (cross-page merge) vs Replace */}
+                          {matchedEx?.questionImage && (
+                            <div className="flex items-center gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBoxes((prev) =>
+                                    prev.map((b) =>
+                                      b.id === box.id ? { ...b, mergeMode: 'append' } : b
+                                    )
+                                  )
+                                }
+                                className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  box.mergeMode !== 'replace'
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-[var(--card)] text-[var(--muted)] border-[var(--border)]'
+                                }`}
+                              >
+                                📎 合併到舊圖下方
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBoxes((prev) =>
+                                    prev.map((b) =>
+                                      b.id === box.id ? { ...b, mergeMode: 'replace' } : b
+                                    )
+                                  )
+                                }
+                                className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  box.mergeMode === 'replace'
+                                    ? 'bg-[var(--warning)] text-white border-[var(--warning)]'
+                                    : 'bg-[var(--card)] text-[var(--muted)] border-[var(--border)]'
+                                }`}
+                              >
+                                覆蓋舊圖
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -1096,12 +1385,12 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                 >
                   {importing ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> 正在裁切並壓縮題圖...
+                      <Loader2 className="w-4 h-4 animate-spin" /> 正在裁切並合併題圖...
                     </>
                   ) : (
                     <>
                       {readyCount > 0 ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                      一鍵匯入全部題圖（{readyCount} 題）
+                      一鍵匯入全部題圖（{readyCount} 框）
                     </>
                   )}
                 </button>

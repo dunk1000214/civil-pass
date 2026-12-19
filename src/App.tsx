@@ -38,6 +38,7 @@ import {
 } from './lib/srs';
 import { getCurrentUser, pullCloudState, pushCloudState } from './lib/supabase';
 import {
+  AiVisionProvider,
   BlindExample,
   CardType,
   ExamScoreRecord,
@@ -57,6 +58,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [practiceModePreset, setPracticeModePreset] = useState<PracticeMode>('skeleton');
+  const [practiceBossPreset, setPracticeBossPreset] = useState<boolean>(false);
   const [reviewPresetType, setReviewPresetType] = useState<CardType | 'all'>('all');
   const [reviewBanner, setReviewBanner] = useState<string | null>(null);
 
@@ -277,6 +279,7 @@ export default function App() {
         if (ex.id !== exampleId) return ex;
         const sched = previewExampleSchedule(ex, maxHintLevel, failed);
         scheduleLabel = `${sched.familiarityLabel} → ${sched.label}`;
+        const struggled = failed || maxHintLevel >= 3;
         return {
           ...ex,
           status: sched.status,
@@ -286,6 +289,8 @@ export default function App() {
           interval: sched.days,
           reps: sched.nextReps,
           lastHintLevel: failed ? 4 : Math.max(0, Math.min(4, maxHintLevel)),
+          attempts: (ex.attempts || 0) + 1,
+          struggleCount: (ex.struggleCount || 0) + (struggled ? 1 : 0),
           updatedAt: now
         };
       });
@@ -380,15 +385,33 @@ export default function App() {
         ex.id === exampleId ? { ...ex, questionImage: imageData, updatedAt: now } : ex
       )
     }));
-    showNotice(imageData ? '已附加題目截圖並同步，下次盲測免翻講義！' : '已移除題目截圖');
+    showNotice(imageData ? '已更新題目截圖並同步雲端！' : '已移除題目截圖');
   };
 
-  const handleSaveGeminiKey = (key: string) => {
+  const handleUpdateExampleNote = (exampleId: string, note: string) => {
+    const now = new Date().toISOString();
     updateState((prev) => ({
       ...prev,
-      settings: { ...prev.settings, geminiApiKey: key.trim() }
+      examples: prev.examples.map((ex) =>
+        ex.id === exampleId
+          ? { ...ex, personalNote: note || undefined, updatedAt: now }
+          : ex
+      )
     }));
-    showNotice(key.trim() ? '已儲存 Gemini API Key！' : '已清除 Gemini API Key');
+    showNotice(note ? '已儲存個人防呆備忘並同步！' : '已清除個人備忘');
+  };
+
+  const handleSaveAiConfig = (patch: {
+    aiVisionProvider?: AiVisionProvider;
+    geminiApiKey?: string;
+    groqApiKey?: string;
+    openrouterApiKey?: string;
+  }) => {
+    updateState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch }
+    }));
+    showNotice('已儲存 AI 視覺引擎設定！');
   };
 
   const handleBatchImportPdfImages = (
@@ -724,6 +747,7 @@ export default function App() {
               switchTab('review');
             }}
             onLaunchStep3={(mode) => {
+              setPracticeBossPreset(false);
               setPracticeModePreset(mode);
               switchTab('practice');
             }}
@@ -736,10 +760,12 @@ export default function App() {
           <PracticeView
             state={state}
             initialMode={practiceModePreset}
+            initialBossOnly={practiceBossPreset}
             onRateExample={handleRateExample}
             onChangeExamplesSubject={handleChangeExamplesSubject}
             onUpdateExampleImage={handleUpdateExampleImage}
-            onSaveGeminiKey={handleSaveGeminiKey}
+            onUpdateExampleNote={handleUpdateExampleNote}
+            onSaveAiConfig={handleSaveAiConfig}
             onBatchImportPdfImages={handleBatchImportPdfImages}
             onDeleteExample={handleDeleteExample}
             onDeleteExamplesBatch={handleDeleteExamplesBatch}
@@ -803,6 +829,11 @@ export default function App() {
                 }
               }))
             }
+            onLaunchBossCram={() => {
+              setPracticeModePreset('skeleton');
+              setPracticeBossPreset(true);
+              switchTab('practice');
+            }}
           />
         )}
       </main>

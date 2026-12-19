@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Download, ExternalLink, Eye, EyeOff, Moon, Sun, Upload, X } from 'lucide-react';
 import { todayISO } from '../lib/date';
-import { UserSettings, WorkbenchState } from '../types';
+import { AI_PROVIDER_META } from '../lib/geminiVision';
+import { AiVisionProvider, UserSettings, WorkbenchState } from '../types';
 
 interface SettingsModalProps {
   open: boolean;
@@ -31,7 +32,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [autoSubjectFolder, setAutoSubjectFolder] = useState(
     state.settings.obsidianAutoSubjectFolder !== false
   );
+  const [aiVisionProvider, setAiVisionProvider] = useState<AiVisionProvider>(
+    state.settings.aiVisionProvider || 'gemini'
+  );
   const [geminiApiKey, setGeminiApiKey] = useState(state.settings.geminiApiKey || '');
+  const [groqApiKey, setGroqApiKey] = useState(state.settings.groqApiKey || '');
+  const [openrouterApiKey, setOpenrouterApiKey] = useState(state.settings.openrouterApiKey || '');
   const [showApiKey, setShowApiKey] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(state.settings.theme);
 
@@ -154,22 +160,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold">Gemini API Key（PDF AI 切題用）</span>
+              <span className="text-sm font-semibold">PDF AI 切題引擎設定</span>
               <a
-                href="https://aistudio.google.com/apikey"
+                href={AI_PROVIDER_META[aiVisionProvider].keyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline"
               >
-                免費申請 <ExternalLink className="w-3 h-3" />
+                免費申請 {AI_PROVIDER_META[aiVisionProvider].short} Key <ExternalLink className="w-3 h-3" />
               </a>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['gemini', 'groq', 'openrouter'] as AiVisionProvider[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setAiVisionProvider(p)}
+                  className={`py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                    aiVisionProvider === p
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                      : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)]'
+                  }`}
+                >
+                  {AI_PROVIDER_META[p].short}
+                </button>
+              ))}
+            </div>
+            <div className="text-[11px] text-[var(--muted)]">
+              {AI_PROVIDER_META[aiVisionProvider].quotaHint}
             </div>
             <div className="relative">
               <input
                 type={showApiKey ? 'text' : 'password'}
-                value={geminiApiKey}
-                onChange={(e) => setGeminiApiKey(e.target.value)}
-                placeholder="貼上 AIzaSy...（選填，僅存於你的個人設定）"
+                value={
+                  aiVisionProvider === 'groq'
+                    ? groqApiKey
+                    : aiVisionProvider === 'openrouter'
+                      ? openrouterApiKey
+                      : geminiApiKey
+                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (aiVisionProvider === 'groq') setGroqApiKey(v);
+                  else if (aiVisionProvider === 'openrouter') setOpenrouterApiKey(v);
+                  else setGeminiApiKey(v);
+                }}
+                placeholder={AI_PROVIDER_META[aiVisionProvider].keyPlaceholder}
                 className="w-full pl-3 pr-10 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-mono"
               />
               <button
@@ -261,7 +297,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 obsidianVault: obsidianVault.trim(),
                 obsidianFolder: obsidianFolder.trim(),
                 obsidianAutoSubjectFolder: autoSubjectFolder,
+                aiVisionProvider,
                 geminiApiKey: geminiApiKey.trim(),
+                groqApiKey: groqApiKey.trim(),
+                openrouterApiKey: openrouterApiKey.trim(),
                 theme,
                 fontScale: 'normal'
               });

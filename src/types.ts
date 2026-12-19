@@ -64,10 +64,15 @@ export interface BlindExample {
   interval?: number; // days until next review
   reps?: number; // consecutive successful recalls
   lastHintLevel?: number; // 0..4 max hint layer opened on last attempt
+  struggleCount?: number; // cumulative times struggled (hint >= 3 or failed)
+  attempts?: number; // cumulative practice attempts
+  personalNote?: string; // user's personal mistake memo / exam reminder
   questionText?: string; // Plan A: full question stem & given parameters (no solution)
   questionImage?: string;
   updatedAt?: string;
 }
+
+export type AiVisionProvider = 'gemini' | 'groq' | 'openrouter';
 
 export interface ExamScoreRecord {
   id: string;
@@ -90,7 +95,10 @@ export interface UserSettings {
   obsidianVault: string;
   obsidianFolder: string;
   obsidianAutoSubjectFolder?: boolean;
+  aiVisionProvider?: AiVisionProvider;
   geminiApiKey?: string;
+  groqApiKey?: string;
+  openrouterApiKey?: string;
   theme: 'light' | 'dark';
   fontScale: FontScale;
 }

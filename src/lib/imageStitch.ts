@@ -1,0 +1,94 @@
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('圖片載入失敗'));
+    img.src = src;
+  });
+}
+
+/**
+ * Vertically stitches two or more images (e.g. a cross-page question stem + diagram)
+ * into a single clean compressed JPEG with a subtle divider line between pages.
+ */
+export async function stitchImagesVertically(
+  dataUrls: string[],
+  maxWidth = 960
+): Promise<string> {
+  const valid = dataUrls.filter(Boolean);
+  if (valid.length === 0) return '';
+  if (valid.length === 1) return valid[0];
+
+  const imgs = await Promise.all(valid.map(loadImage));
+  const targetWidth = Math.min(
+    maxWidth,
+    Math.max(...imgs.map((img) => img.naturalWidth || img.width || 600))
+  );
+
+  const dividerH = 14;
+  const scaledHeights = imgs.map((img) => {
+    const w = img.naturalWidth || img.width || targetWidth;
+    const h = img.naturalHeight || img.height || 200;
+    return Math.round((h * targetWidth) / w);
+  });
+
+  const totalHeight =
+    scaledHeights.reduce((sum, h) => sum + h, 0) + dividerH * (imgs.length - 1);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let y = 0;
+  imgs.forEach((img, idx) => {
+    const h = scaledHeights[idx];
+    ctx.drawImage(img, 0, y, targetWidth, h);
+    y += h;
+    if (idx < imgs.length - 1) {
+      ctx.save();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(16, y + dividerH / 2);
+      ctx.lineTo(targetWidth - 16, y + dividerH / 2);
+      ctx.stroke();
+      ctx.restore();
+      y += dividerH;
+    }
+  });
+
+  return canvas.toDataURL('image/jpeg', 0.78);
+}
+
+/**
+ * Compresses a user-selected image File to a JPEG data URL (maxWidth=960).
+ */
+export function compressImageFile(file: File, maxWidth = 960): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('讀取圖片失敗'));
+    reader.onload = async (ev) => {
+      try {
+        const img = await loadImage(String(ev.target?.result || ''));
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const scale = w > maxWidth ? maxWidth / w : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.74));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}

@@ -211,7 +211,15 @@ export function mergeWorkbenchStates(
     const extTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
     if (incTime !== extTime) {
       const newer = incTime > extTime ? ex : existing;
-      exampleMap.set(existingId, { ...newer, id: existingId });
+      const older = incTime > extTime ? existing : ex;
+      exampleMap.set(existingId, {
+        ...newer,
+        id: existingId,
+        struggleCount: Math.max(newer.struggleCount || 0, older.struggleCount || 0),
+        attempts: Math.max(newer.attempts || 0, older.attempts || 0),
+        questionImage: newer.questionImage ?? older.questionImage,
+        personalNote: newer.personalNote !== undefined ? newer.personalNote : older.personalNote
+      });
       return;
     }
     const existingDate = existing.lastPracticed || '';
@@ -461,31 +469,130 @@ export function isExampleDue(ex: BlindExample, today: string = todayISO()): bool
   return true;
 }
 
+export function computeExampleWeaknessScore(ex: BlindExample): number {
+  let score = 0;
+  score += (ex.struggleCount || 0) * 4;
+  if (ex.status === 'stuck') score += 5;
+  else if (ex.status === 'hinted' && (ex.lastHintLevel || 0) >= 2) score += 2;
+  if ((ex.lastHintLevel || 0) >= 3) score += (ex.lastHintLevel || 0) * 2;
+  return score;
+}
+
+export function getBossExamples(
+  examples: BlindExample[],
+  exemptSubjects: Partial<Record<SubjectId, boolean>>,
+  subjectFilter: SubjectId | 'all' = 'all',
+  limit = 20
+): BlindExample[] {
+  return examples
+    .filter(
+      (ex) =>
+        !exemptSubjects[ex.subjectId] &&
+        (subjectFilter === 'all' || ex.subjectId === subjectFilter) &&
+        computeExampleWeaknessScore(ex) > 0
+    )
+    .sort((a, b) => {
+      const diff = computeExampleWeaknessScore(b) - computeExampleWeaknessScore(a);
+      if (diff !== 0) return diff;
+      return (b.lastHintLevel || 0) - (a.lastHintLevel || 0);
+    })
+    .slice(0, limit);
+}
+
+export interface ChapterWeaknessStat {
+  key: string;
+  subjectId: SubjectId;
+  chapter: string;
+  totalCount: number;
+  practicedCount: number;
+  stuckCount: number;
+  masteredCount: number;
+  avgHintLevel: number;
+  weaknessRate: number; // 0..100
+}
+
+export function computeChapterWeaknessStats(
+  examples: BlindExample[],
+  exemptSubjects: Partial<Record<SubjectId, boolean>>
+): ChapterWeaknessStat[] {
+  const groups = new Map<string, BlindExample[]>();
+  examples.forEach((ex) => {
+    if (exemptSubjects[ex.subjectId]) return;
+    const ch = (ex.chapter || '未分類章節').trim();
+    const key = `${ex.subjectId}::${ch}`;
+    const arr = groups.get(key) || [];
+    arr.push(ex);
+    groups.set(key, arr);
+  });
+
+  const stats: ChapterWeaknessStat[] = [];
+  groups.forEach((list, key) => {
+    const practiced = list.filter((e) => e.status !== 'untested');
+    const stuck = list.filter((e) => e.status === 'stuck' || (e.lastHintLevel || 0) >= 3);
+    const mastered = list.filter((e) => e.status === 'mastered');
+    const avgHint =
+      practiced.length > 0
+        ? practiced.reduce((s, e) => s + (e.lastHintLevel ?? (e.status === 'stuck' ? 3 : 1)), 0) /
+          practiced.length
+        : 0;
+    const weaknessRate =
+      practiced.length > 0
+        ? Math.min(100, Math.round((stuck.length / practiced.length) * 60 + (avgHint / 4) * 40))
+        : 0;
+    stats.push({
+      key,
+      subjectId: list[0].subjectId,
+      chapter: list[0].chapter || '未分類章節',
+      totalCount: list.length,
+      practicedCount: practiced.length,
+      stuckCount: stuck.length,
+      masteredCount: mastered.length,
+      avgHintLevel: avgHint,
+      weaknessRate
+    });
+  });
+
+  return stats.sort((a, b) => {
+    if (b.weaknessRate !== a.weaknessRate) return b.weaknessRate - a.weaknessRate;
+    return b.stuckCount - a.stuckCount;
+  });
+}
+
 export function pickSmartExample(
   examples: BlindExample[],
   exemptSubjects: Partial<Record<SubjectId, boolean>>,
   subjectFilter: SubjectId | 'all',
   currentId: string | null,
   preferRear = true,
-  onlyReady = false
+  onlyReady = false,
+  bossOnly = false
 ): BlindExample | null {
-  const allPool = examples.filter(
-    (ex) =>
-      !exemptSubjects[ex.subjectId] &&
-      (subjectFilter === 'all' || ex.subjectId === subjectFilter) &&
-      (!onlyReady || Boolean(ex.questionImage || ex.questionText))
-  );
+  let allPool = bossOnly
+    ? getBossExamples(examples, exemptSubjects, subjectFilter, 20)
+    : examples.filter(
+        (ex) =>
+          !exemptSubjects[ex.subjectId] &&
+          (subjectFilter === 'all' || ex.subjectId === subjectFilter)
+      );
+
+  if (onlyReady) {
+    allPool = allPool.filter((ex) => Boolean(ex.questionImage || ex.questionText));
+  }
   if (allPool.length === 0) return null;
 
-  const today = todayISO();
-  const duePool = allPool.filter((ex) => isExampleDue(ex, today));
-  // If due examples exist, draw from them; otherwise fall back to earliest-due examples
-  let pool = duePool;
-  if (pool.length === 0) {
-    const sorted = [...allPool].sort((a, b) =>
-      (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31')
-    );
-    pool = sorted.slice(0, Math.min(5, sorted.length));
+  let pool = allPool;
+  if (!bossOnly) {
+    const today = todayISO();
+    const duePool = allPool.filter((ex) => isExampleDue(ex, today));
+    // If due examples exist, draw from them; otherwise fall back to earliest-due examples
+    if (duePool.length > 0) {
+      pool = duePool;
+    } else {
+      const sorted = [...allPool].sort((a, b) =>
+        (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31')
+      );
+      pool = sorted.slice(0, Math.min(5, sorted.length));
+    }
   }
 
   const weighted: BlindExample[] = [];
@@ -494,6 +601,7 @@ export function pickSmartExample(
     if (ex.status === 'stuck') w += 4;
     else if (ex.status === 'hinted') w += 2;
     if ((ex.lastHintLevel || 0) >= 3) w += 2;
+    if ((ex.struggleCount || 0) > 0) w += Math.min(5, ex.struggleCount || 0);
     if (preferRear && ex.typeIndex > ex.totalTypes / 2) w += 3;
     if (ex.id === currentId && pool.length > 1) w = 0;
     for (let i = 0; i < w; i++) weighted.push(ex);

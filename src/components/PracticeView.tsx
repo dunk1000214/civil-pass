@@ -4,9 +4,11 @@ import {
   CheckCircle2,
   CheckSquare,
   Clock,
+  Flame,
   HelpCircle,
   Image as ImageIcon,
   ImagePlus,
+  Layers,
   Pause,
   Play,
   RotateCcw,
@@ -15,6 +17,7 @@ import {
   Shuffle,
   Smartphone,
   Square,
+  StickyNote,
   Trash2,
   Unlock,
   X,
@@ -23,14 +26,21 @@ import {
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { daysUntil, todayISO } from '../lib/date';
-import { isExampleDue, pickSmartExample, previewExampleSchedule } from '../lib/srs';
-import { BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
+import { compressImageFile, stitchImagesVertically } from '../lib/imageStitch';
+import {
+  getBossExamples,
+  isExampleDue,
+  pickSmartExample,
+  previewExampleSchedule
+} from '../lib/srs';
+import { AiVisionProvider, BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
 import { BatchImageAttachment, PdfCropperModal } from './PdfCropperModal';
 import { RichContent } from './RichContent';
 
 interface PracticeViewProps {
   state: WorkbenchState;
   initialMode: PracticeMode;
+  initialBossOnly?: boolean;
   onRateExample: (
     exampleId: string,
     maxHintLevel: number,
@@ -39,7 +49,13 @@ interface PracticeViewProps {
   ) => void;
   onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
-  onSaveGeminiKey: (key: string) => void;
+  onUpdateExampleNote: (exampleId: string, note: string) => void;
+  onSaveAiConfig: (patch: {
+    aiVisionProvider?: AiVisionProvider;
+    geminiApiKey?: string;
+    groqApiKey?: string;
+    openrouterApiKey?: string;
+  }) => void;
   onBatchImportPdfImages: (attachments: BatchImageAttachment[], newExamples: BlindExample[]) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
@@ -50,10 +66,12 @@ interface PracticeViewProps {
 export const PracticeView: React.FC<PracticeViewProps> = ({
   state,
   initialMode,
+  initialBossOnly = false,
   onRateExample,
   onChangeExamplesSubject,
   onUpdateExampleImage,
-  onSaveGeminiKey,
+  onUpdateExampleNote,
+  onSaveAiConfig,
   onBatchImportPdfImages,
   onDeleteExample,
   onDeleteExamplesBatch,
@@ -63,8 +81,17 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [mode, setMode] = useState<PracticeMode>(initialMode);
   const [subjectFilter, setSubjectFilter] = useState<SubjectId | 'all'>('all');
   const [onlyReady, setOnlyReady] = useState<boolean>(false);
+  const [bossOnly, setBossOnly] = useState<boolean>(initialBossOnly);
   const [activeId, setActiveId] = useState<string | null>(() => {
-    const picked = pickSmartExample(state.examples, state.exemptSubjects, 'all', null, true, false);
+    const picked = pickSmartExample(
+      state.examples,
+      state.exemptSubjects,
+      'all',
+      null,
+      true,
+      false,
+      initialBossOnly
+    );
     return picked ? picked.id : null;
   });
   const [hintLevel, setHintLevel] = useState<number>(0); // 0..4 max hint layer opened
@@ -72,6 +99,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [pdfModalOpen, setPdfModalOpen] = useState<boolean>(false);
   const [zoomImage, setZoomImage] = useState<{ src: string; title: string } | null>(null);
   const [zoomScale, setZoomScale] = useState<1 | 1.5 | 2>(1.5);
+  const [noteDraft, setNoteDraft] = useState<string>('');
+  const [noteOpen, setNoteOpen] = useState<boolean>(false);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
@@ -86,6 +115,24 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     setTimerRunning(false);
     setSecondsLeft(initialMode === 'skeleton' ? 10 * 60 : 25 * 60);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (initialBossOnly) {
+      setBossOnly(true);
+      const picked = pickSmartExample(
+        state.examples,
+        state.exemptSubjects,
+        subjectFilter,
+        null,
+        true,
+        onlyReady,
+        true
+      );
+      setActiveId(picked ? picked.id : null);
+      setHintLevel(0);
+      setAnswerRevealed(false);
+    }
+  }, [initialBossOnly]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -107,12 +154,14 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       !state.exemptSubjects[ex.subjectId] &&
       (subjectFilter === 'all' || ex.subjectId === subjectFilter)
   );
-  const readyCountInSubject = basePool.filter((ex) =>
+  const bossPool = getBossExamples(state.examples, state.exemptSubjects, subjectFilter, 20);
+  const readyCountInSubject = (bossOnly ? bossPool : basePool).filter((ex) =>
     Boolean(ex.questionImage || ex.questionText)
   ).length;
+  const sourcePool = bossOnly ? bossPool : basePool;
   const pool = onlyReady
-    ? basePool.filter((ex) => Boolean(ex.questionImage || ex.questionText))
-    : basePool;
+    ? sourcePool.filter((ex) => Boolean(ex.questionImage || ex.questionText))
+    : sourcePool;
   const q = poolSearch.trim().toLowerCase();
   const displayedPool = pool.filter(
     (ex) =>
@@ -125,23 +174,24 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
   const activeEx = pool.find((ex) => ex.id === activeId) || pool[0] || null;
 
-  const compressAndAttachImage = (file: File, targetId: string) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 960;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        onUpdateExampleImage(targetId, canvas.toDataURL('image/jpeg', 0.72));
-      };
-      img.src = String(ev.target?.result || '');
-    };
-    reader.readAsDataURL(file);
+  useEffect(() => {
+    setNoteDraft(activeEx?.personalNote || '');
+    setNoteOpen(Boolean(activeEx?.personalNote));
+  }, [activeEx?.id, activeEx?.personalNote]);
+
+  const compressAndAttachImage = async (file: File, targetId: string) => {
+    const dataUrl = await compressImageFile(file, 960);
+    onUpdateExampleImage(targetId, dataUrl);
+  };
+
+  const appendPageImage = async (file: File, target: BlindExample) => {
+    const nextImg = await compressImageFile(file, 960);
+    if (target.questionImage) {
+      const merged = await stitchImagesVertically([target.questionImage, nextImg], 960);
+      onUpdateExampleImage(target.id, merged);
+    } else {
+      onUpdateExampleImage(target.id, nextImg);
+    }
   };
 
   useEffect(() => {
@@ -174,7 +224,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
   const handleDrawNext = (
     nextSubjectFilter: SubjectId | 'all' = subjectFilter,
-    nextOnlyReady: boolean = onlyReady
+    nextOnlyReady: boolean = onlyReady,
+    nextBossOnly: boolean = bossOnly
   ) => {
     const picked = pickSmartExample(
       state.examples,
@@ -182,7 +233,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       nextSubjectFilter,
       activeEx ? activeEx.id : null,
       true,
-      nextOnlyReady
+      nextOnlyReady,
+      nextBossOnly
     );
     setActiveId(picked ? picked.id : null);
     setHintLevel(0);
@@ -266,7 +318,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               onClick={() => {
                 const next = !onlyReady;
                 setOnlyReady(next);
-                handleDrawNext(subjectFilter, next);
+                handleDrawNext(subjectFilter, next, bossOnly);
               }}
               className={`tap-scale min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer ${
                 onlyReady
@@ -277,6 +329,23 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             >
               <Smartphone className="w-4 h-4 shrink-0" />
               僅抽有圖/題幹 ({readyCountInSubject})
+            </button>
+
+            <button
+              onClick={() => {
+                const next = !bossOnly;
+                setBossOnly(next);
+                handleDrawNext(subjectFilter, onlyReady, next);
+              }}
+              className={`tap-scale min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                bossOnly
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                  : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)] hover:border-rose-500'
+              }`}
+              title="考前專刷最常卡在第 3～4 層或答錯的前 20 題大魔王"
+            >
+              <Flame className="w-4 h-4 shrink-0" />
+              大魔王集訓 ({bossPool.length})
             </button>
           </div>
 
@@ -319,7 +388,23 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
       {!activeEx ? (
         <div className="p-8 rounded-2xl bg-[var(--card)] border border-[var(--border)] text-center space-y-3">
-          {onlyReady && basePool.length > 0 ? (
+          {bossOnly && basePool.length > 0 ? (
+            <>
+              <div className="text-base font-bold">目前還沒有大魔王題目！</div>
+              <p className="text-sm text-[var(--muted)]">
+                開始刷題後，只要有題目「展開到第 3～4 層」或按「還是不會／算錯」，系統就會自動把它收進考前大魔王清單（前 20 題）。
+              </p>
+              <button
+                onClick={() => {
+                  setBossOnly(false);
+                  handleDrawNext(subjectFilter, onlyReady, false);
+                }}
+                className="tap-scale min-h-[44px] px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
+              >
+                切回一般盲測題庫
+              </button>
+            </>
+          ) : onlyReady && basePool.length > 0 ? (
             <>
               <div className="text-base font-bold">此科目目前還沒有已附截圖／題幹的題目</div>
               <p className="text-sm text-[var(--muted)]">
@@ -335,7 +420,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 <button
                   onClick={() => {
                     setOnlyReady(false);
-                    handleDrawNext(subjectFilter, false);
+                    handleDrawNext(subjectFilter, false, bossOnly);
                   }}
                   className="tap-scale min-h-[44px] px-4 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-sm font-semibold cursor-pointer"
                 >
@@ -419,20 +504,40 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     </span>
                   </div>
 
-                  <label className="tap-scale inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--fg)] cursor-pointer">
-                    <ImagePlus className="w-4 h-4 text-[var(--primary)]" />
-                    {activeEx.questionImage ? '更換題目截圖' : '附題目截圖（下次免翻講義）'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) compressAndAttachImage(f, activeEx.id);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="tap-scale inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--fg)] cursor-pointer">
+                      <ImagePlus className="w-4 h-4 text-[var(--primary)]" />
+                      {activeEx.questionImage ? '更換截圖' : '附題目截圖'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) compressAndAttachImage(f, activeEx.id);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {activeEx.questionImage && (
+                      <label
+                        className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-emerald-600/50 text-emerald-700 dark:text-emerald-400 text-xs font-semibold cursor-pointer"
+                        title="跨頁題專用：選擇第二張圖片，自動上下拼接成一張長圖"
+                      >
+                        <Layers className="w-3.5 h-3.5" /> ＋ 合併續頁圖
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) appendPageImage(f, activeEx);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
                 </div>
 
                 {activeEx.questionText && (
@@ -568,6 +673,53 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         寫完了！核對題目簡述與最終答案
                       </span>
                       <span className="text-xs text-[var(--muted)] shrink-0">核對</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Feature 1: Personal Mistake Memo / Exam Reminder */}
+                <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+                  {noteOpen ? (
+                    <div className="p-3.5 bg-[var(--surface)] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--warning)]">
+                          <StickyNote className="w-3.5 h-3.5" /> 個人防呆備忘（錯因／考場提醒）
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateExampleNote(activeEx.id, noteDraft.trim());
+                            if (!noteDraft.trim()) setNoteOpen(false);
+                          }}
+                          className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] cursor-pointer"
+                        >
+                          儲存備忘
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        onBlur={() => {
+                          if (noteDraft.trim() !== (activeEx.personalNote || '').trim()) {
+                            onUpdateExampleNote(activeEx.id, noteDraft.trim());
+                          }
+                        }}
+                        placeholder="例：別忘記先檢核最外層拉力筋應變 εt，壓力筋未降伏時要用 fs' = 6120(c-d')/c！"
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--fg)] resize-y"
+                      />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setNoteOpen(true)}
+                      className="tap-scale w-full min-h-[44px] px-4 py-2.5 text-left text-xs sm:text-sm font-medium text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--surface)] transition flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <StickyNote className="w-4 h-4 text-[var(--warning)] shrink-0" />
+                        新增個人防呆備忘（記錄這題最常算錯的地方）
+                      </span>
+                      <span className="text-xs shrink-0">撰寫</span>
                     </button>
                   )}
                 </div>
@@ -785,6 +937,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {ex.personalNote && (
+                          <span title="有個人防呆備忘">
+                            <StickyNote className="w-3.5 h-3.5 text-[var(--warning)]" />
+                          </span>
+                        )}
                         {ex.questionImage && (
                           <span title="已附題目截圖">
                             <ImageIcon className="w-3.5 h-3.5 text-[var(--primary)]" />
@@ -885,8 +1042,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             ? subjectFilter
             : activeEx?.subjectId || activeSubjects[0]?.id || 'struct_analysis'
         }
-        geminiApiKey={state.settings.geminiApiKey || ''}
-        onSaveGeminiKey={onSaveGeminiKey}
+        settings={state.settings}
+        onSaveAiConfig={onSaveAiConfig}
         onBatchImport={onBatchImportPdfImages}
         onClose={() => setPdfModalOpen(false)}
       />

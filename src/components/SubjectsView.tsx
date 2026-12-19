@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
-import { SUBJECTS } from '../data/subjects';
+import { ArrowRight, ChevronDown, ChevronUp, Flame, Plus, Trash2 } from 'lucide-react';
+import { getSubjectById, SUBJECTS } from '../data/subjects';
+import { computeChapterWeaknessStats, getBossExamples } from '../lib/srs';
 import { ExamScoreRecord, MasteryLevel, SubjectId, WorkbenchState } from '../types';
 
 interface SubjectsViewProps {
@@ -8,6 +9,7 @@ interface SubjectsViewProps {
   onUpdateScoreHistory: (nextHistory: ExamScoreRecord[]) => void;
   onToggleExempt: (subjectId: SubjectId, exempt: boolean) => void;
   onCycleMastery: (key: string) => void;
+  onLaunchBossCram: () => void;
 }
 
 const MASTERY_LABELS: Record<MasteryLevel, string> = {
@@ -26,7 +28,8 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
   state,
   onUpdateScoreHistory,
   onToggleExempt,
-  onCycleMastery
+  onCycleMastery,
+  onLaunchBossCram
 }) => {
   const [expanded, setExpanded] = useState<SubjectId | null>('struct_design');
   const history: ExamScoreRecord[] =
@@ -340,6 +343,133 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Weak Chapter Heatmap & Top 20 Boss Cram */}
+      {(() => {
+        const chapterStats = computeChapterWeaknessStats(state.examples, state.exemptSubjects);
+        const practicedChapters = chapterStats.filter((c) => c.practicedCount > 0);
+        const bosses = getBossExamples(state.examples, state.exemptSubjects, 'all', 20);
+        return (
+          <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold inline-flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 text-rose-500" /> 弱點章節熱力圖 ＆ 考前大魔王（前 20 題）
+                </h2>
+                <p className="text-xs text-[var(--muted)] mt-0.5">
+                  自動根據盲測展開提示層數（第 3～4 層）與答錯次數統計，精準揪出最容易失分的章節與題目。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onLaunchBossCram}
+                disabled={bosses.length === 0}
+                className="tap-scale min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                <Flame className="w-4 h-4" /> 立刻特訓大魔王 ({bosses.length}) <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {practicedChapters.length === 0 && bosses.length === 0 ? (
+              <div className="p-4 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--border)] text-xs text-[var(--muted)] text-center">
+                開始進行「盲測」刷題後，這裡會自動生成各章節的紅黃綠弱點熱力圖與前 20 題大魔王排行！
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Chapter Heatmap */}
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-[var(--muted)]">各章節實戰弱點熱力</div>
+                  {practicedChapters.slice(0, 8).map((ch) => {
+                    const sub = getSubjectById(ch.subjectId);
+                    const barColor =
+                      ch.weaknessRate >= 60
+                        ? '#e11d48'
+                        : ch.weaknessRate >= 30
+                          ? '#d97706'
+                          : '#059669';
+                    const tagText =
+                      ch.weaknessRate >= 60
+                        ? '高風險'
+                        : ch.weaknessRate >= 30
+                          ? '需加強'
+                          : '穩定';
+                    return (
+                      <div
+                        key={ch.key}
+                        className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold truncate">
+                            <span className="text-[var(--muted)] mr-1">[{sub.short}]</span>
+                            {ch.chapter}
+                          </span>
+                          <span
+                            className="shrink-0 font-bold tabular-nums"
+                            style={{ color: barColor }}
+                          >
+                            {tagText} {ch.weaknessRate}%
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${Math.max(8, ch.weaknessRate)}%`,
+                              backgroundColor: barColor
+                            }}
+                          />
+                        </div>
+                        <div className="text-[11px] text-[var(--muted)] flex items-center justify-between">
+                          <span>
+                            已測 {ch.practicedCount}/{ch.totalCount} 題・卡關 {ch.stuckCount} 題
+                          </span>
+                          <span>均開提示 {ch.avgHintLevel.toFixed(1)} 層</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Top Bosses List */}
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-[var(--muted)]">
+                    大魔王排行（最常卡第 3～4 層或答錯）
+                  </div>
+                  {bosses.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-[var(--surface)] text-xs text-[var(--muted)]">
+                      太強了！目前沒有卡關的大魔王題目。
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-1">
+                      {bosses.slice(0, 10).map((ex, idx) => (
+                        <div
+                          key={ex.id}
+                          className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">
+                              <span className="text-rose-500 font-bold mr-1.5">#{idx + 1}</span>
+                              {ex.exampleLabel}{' '}
+                              <span className="font-normal text-[var(--muted)]">({ex.pageRef})</span>
+                            </div>
+                            <div className="text-[11px] text-[var(--muted)] truncate">
+                              {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}
+                              {ex.personalNote ? `｜📝 ${ex.personalNote}` : ''}
+                            </div>
+                          </div>
+                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold tabular-nums">
+                            {ex.struggleCount ? `卡 ${ex.struggleCount} 次` : `開 ${ex.lastHintLevel || 3} 層`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* High-Yield Syllabus Tree */}
       <section className="space-y-3">
