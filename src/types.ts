@@ -103,6 +103,15 @@ export interface UserSettings {
   fontScale: FontScale;
 }
 
+export interface GamificationState {
+  xp: number;
+  freezes: number; // 0..2 streak freeze shields (earned every 5-day streak)
+  frozenDates: string[]; // YYYY-MM-DD dates protected by a freeze shield
+  lastFreezeGrantStreak: number;
+  bossesDefeated: number;
+  bountyBonusDate?: string; // YYYY-MM-DD when 3/3 daily bounty bonus XP was claimed
+}
+
 export interface WorkbenchState {
   version: number;
   updatedAt: string;
@@ -127,4 +136,5 @@ export interface WorkbenchState {
     calcCardCount: number;
     blindExCount: number;
   };
+  gamification?: GamificationState;
 }

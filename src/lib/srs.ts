@@ -3,6 +3,7 @@ import { buildStarterQuickWinCards, buildStarterRearExamples } from '../data/sta
 import { SUBJECTS } from '../data/subjects';
 import { BlindExample, MasteryLevel, StudyCard, SubjectId, WorkbenchState } from '../types';
 import { addDaysISO, todayISO } from './date';
+import { createDefaultGamification } from './gamification';
 import { materializeCards, parseNotebookLMDocument } from './parser';
 
 export const LOCAL_STORAGE_KEY = 'civil_pass_state_v1';
@@ -87,7 +88,8 @@ export function createInitialState(): WorkbenchState {
       quickWinCount: 0,
       calcCardCount: 0,
       blindExCount: 0
-    }
+    },
+    gamification: createDefaultGamification()
   };
 }
 
@@ -106,6 +108,16 @@ export function normalizeState(raw: WorkbenchState): WorkbenchState {
           }
         ];
 
+  const actLog = raw.activityLog || base.activityLog;
+  const totalPastPoints = Object.values(actLog).reduce((s, n) => s + (Number(n) || 0), 0);
+  const rawG = raw.gamification;
+  const mergedGamification = {
+    ...createDefaultGamification(),
+    ...(rawG || {}),
+    xp: rawG && typeof rawG.xp === 'number' ? rawG.xp : totalPastPoints * 10,
+    frozenDates: Array.isArray(rawG?.frozenDates) ? rawG.frozenDates : []
+  };
+
   const merged: WorkbenchState = {
     ...base,
     ...raw,
@@ -115,7 +127,7 @@ export function normalizeState(raw: WorkbenchState): WorkbenchState {
     scoreHistory: mergedHistory,
     chapterMastery: { ...base.chapterMastery, ...(raw.chapterMastery || {}) },
     weeklyPracticeRatio: raw.weeklyPracticeRatio || base.weeklyPracticeRatio,
-    activityLog: raw.activityLog || base.activityLog,
+    activityLog: actLog,
     conceptParkingLot: Array.isArray(raw.conceptParkingLot) ? raw.conceptParkingLot : [],
     cards: Array.isArray(raw.cards) ? raw.cards : base.cards,
     examples: Array.isArray(raw.examples) ? raw.examples : base.examples,
@@ -124,7 +136,8 @@ export function normalizeState(raw: WorkbenchState): WorkbenchState {
     todayTasksDone:
       raw.todayTasksDone && raw.todayTasksDone.date === today
         ? raw.todayTasksDone
-        : { date: today, quickWinCount: 0, calcCardCount: 0, blindExCount: 0 }
+        : { date: today, quickWinCount: 0, calcCardCount: 0, blindExCount: 0 },
+    gamification: mergedGamification
   };
   if (typeof merged.activityLog[today] !== 'number') {
     merged.activityLog[today] = 0;
@@ -274,6 +287,21 @@ export function mergeWorkbenchStates(
     )
   };
 
+  const localG = local.gamification || createDefaultGamification();
+  const cloudG = cloud.gamification || createDefaultGamification();
+  const mergedGamification = {
+    xp: Math.max(localG.xp || 0, cloudG.xp || 0),
+    freezes: preferLocalMeta ? localG.freezes : cloudG.freezes,
+    frozenDates: Array.from(new Set([...(cloudG.frozenDates || []), ...(localG.frozenDates || [])])),
+    lastFreezeGrantStreak: Math.max(
+      localG.lastFreezeGrantStreak || 0,
+      cloudG.lastFreezeGrantStreak || 0
+    ),
+    bossesDefeated: Math.max(localG.bossesDefeated || 0, cloudG.bossesDefeated || 0),
+    bountyBonusDate:
+      [localG.bountyBonusDate || '', cloudG.bountyBonusDate || ''].sort().pop() || undefined
+  };
+
   return {
     version: 1,
     updatedAt: new Date(Math.max(localTime, cloudTime, Date.now())).toISOString(),
@@ -298,7 +326,8 @@ export function mergeWorkbenchStates(
       )
     },
     activityLog,
-    todayTasksDone
+    todayTasksDone,
+    gamification: mergedGamification
   };
 }
 

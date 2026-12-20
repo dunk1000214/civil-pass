@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Download, ExternalLink, Eye, EyeOff, Moon, Sun, Upload, X } from 'lucide-react';
+import { Bell, Download, ExternalLink, Eye, EyeOff, Moon, Sun, Upload, X } from 'lucide-react';
 import { todayISO } from '../lib/date';
+import { downloadDailyReminderIcs } from '../lib/gamification';
 import { AI_PROVIDER_META } from '../lib/geminiVision';
 import { AiVisionProvider, UserSettings, WorkbenchState } from '../types';
 
@@ -39,6 +40,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [groqApiKey, setGroqApiKey] = useState(state.settings.groqApiKey || '');
   const [openrouterApiKey, setOpenrouterApiKey] = useState(state.settings.openrouterApiKey || '');
   const [showApiKey, setShowApiKey] = useState(false);
+  const [remNoonOn, setRemNoonOn] = useState(true);
+  const [remNoonTime, setRemNoonTime] = useState('12:30');
+  const [remNightOn, setRemNightOn] = useState(true);
+  const [remNightTime, setRemNightTime] = useState('21:30');
   const [theme, setTheme] = useState<'light' | 'dark'>(state.settings.theme);
 
   if (!open) return null;
@@ -55,7 +60,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom">
+      <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold">個人設定</h3>
           <button onClick={onClose} className="p-2 text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer">
@@ -217,6 +222,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+            <div className="flex items-center gap-1.5 text-sm font-semibold">
+              <Bell className="w-4 h-4 text-[var(--primary)]" /> 每日 3 分鐘定時提醒（iPhone 行事曆）
+            </div>
+            <p className="text-[11px] text-[var(--muted)]">
+              下載 `.ics` 並點「加入行事曆」，每天到點會跳通知輕推你 30 秒保住連勝火苗！
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs">
+                <input
+                  type="checkbox"
+                  checked={remNoonOn}
+                  onChange={(e) => setRemNoonOn(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[var(--primary)]"
+                />
+                <span>午休</span>
+                <input
+                  type="time"
+                  value={remNoonTime}
+                  disabled={!remNoonOn}
+                  onChange={(e) => setRemNoonTime(e.target.value)}
+                  className="ml-auto bg-transparent font-mono text-xs disabled:opacity-40"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs">
+                <input
+                  type="checkbox"
+                  checked={remNightOn}
+                  onChange={(e) => setRemNightOn(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[var(--primary)]"
+                />
+                <span>睡前</span>
+                <input
+                  type="time"
+                  value={remNightTime}
+                  disabled={!remNightOn}
+                  onChange={(e) => setRemNightTime(e.target.value)}
+                  className="ml-auto bg-transparent font-mono text-xs disabled:opacity-40"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={!remNoonOn && !remNightOn}
+              onClick={() => {
+                const times: string[] = [];
+                if (remNoonOn) times.push(remNoonTime);
+                if (remNightOn) times.push(remNightTime);
+                downloadDailyReminderIcs(times, window.location.origin);
+              }}
+              className="tap-scale w-full min-h-[40px] py-2 px-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5 text-[var(--primary)]" /> 一鍵匯入每日循環提醒 (.ics)
+            </button>
           </div>
 
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">

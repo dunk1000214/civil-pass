@@ -1,18 +1,31 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   Calculator,
   CheckCircle2,
+  Circle,
+  Flame,
   HelpCircle,
+  RefreshCw,
+  Shield,
   Sparkles,
   Zap
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
 import { addDaysISO, todayISO } from '../lib/date';
-import { PracticeMode, WorkbenchState } from '../types';
+import {
+  computeStreakWithFreezes,
+  createDefaultGamification,
+  getDailyBounties,
+  getLevelInfo
+} from '../lib/gamification';
+import { PracticeMode, StudyCard, WorkbenchState } from '../types';
+import { RichContent } from './RichContent';
 
 interface TodayViewProps {
   state: WorkbenchState;
+  onRateWarmupCard: (cardId: string, quality: 1 | 2 | 3 | 4) => void;
   onLaunchStep1: () => void;
   onLaunchStep2: () => void;
   onLaunchStep3: (mode: PracticeMode) => void;
@@ -22,6 +35,7 @@ interface TodayViewProps {
 
 export const TodayView: React.FC<TodayViewProps> = ({
   state,
+  onRateWarmupCard,
   onLaunchStep1,
   onLaunchStep2,
   onLaunchStep3,
@@ -32,6 +46,37 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const todayCount = state.activityLog[today] || 0;
   const goal = state.settings.dailyGoal || 3;
   const done = state.todayTasksDone;
+
+  const gamification = state.gamification || createDefaultGamification();
+  const levelInfo = getLevelInfo(gamification.xp);
+  const streak = computeStreakWithFreezes(state.activityLog, gamification.frozenDates);
+  const frozenSet = useMemo(() => new Set(gamification.frozenDates || []), [gamification.frozenDates]);
+  const bounties = getDailyBounties(state);
+  const bountiesDoneCount = bounties.filter((b) => b.done).length;
+
+  // Pick a lightweight 30-second warm-up card right on the home screen (zero navigation friction!)
+  const [warmupSkip, setWarmupSkip] = useState<number>(0);
+  const [warmupFlipped, setWarmupFlipped] = useState<boolean>(false);
+
+  const warmupCandidates = useMemo(() => {
+    const activeCards = state.cards.filter((c) => !state.exemptSubjects[c.subjectId]);
+    const due = activeCards.filter((c) => !c.dueDate || c.dueDate <= today);
+    const pool = due.length > 0 ? due : activeCards;
+    // Prefer lightweight quick_win / construction / surveying / formula cards first
+    const quick = pool.filter(
+      (c) =>
+        c.subjectId === 'construction' ||
+        c.subjectId === 'surveying' ||
+        c.type === 'quick_win' ||
+        c.type === 'formula'
+    );
+    return quick.length > 0 ? quick : pool;
+  }, [state.cards, state.exemptSubjects, today]);
+
+  const warmupCard: StudyCard | null =
+    warmupCandidates.length > 0
+      ? warmupCandidates[warmupSkip % warmupCandidates.length]
+      : null;
 
   const activeSubjects = SUBJECTS.filter((s) => !state.exemptSubjects[s.id]);
   const targetTotal = activeSubjects.length * 60;
@@ -51,18 +96,190 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const heatDays = Array.from({ length: 28 }, (_, idx) => {
     const offset = 27 - idx;
     const iso = addDaysISO(today, -offset);
-    return { iso, cnt: state.activityLog[iso] || 0, isToday: offset === 0 };
+    return {
+      iso,
+      cnt: state.activityLog[iso] || 0,
+      isFrozen: frozenSet.has(iso) && (state.activityLog[iso] || 0) === 0,
+      isToday: offset === 0
+    };
   });
+
+  const daysToNextShield = 5 - (streak % 5 || 0);
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Daily Anti-Burnout 3-Step Interleaved Menu */}
+      {/* 1. Engineer Level + Streak Shield + Daily 3-Bounty Bar */}
+      <section className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] flex flex-col items-center justify-center shrink-0 leading-none">
+              <span className="text-[10px] opacity-85 font-semibold">LV</span>
+              <span className="text-base font-extrabold tabular-nums">{levelInfo.level}</span>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-sm sm:text-base font-bold">{levelInfo.title}</span>
+                {gamification.bossesDefeated > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    <Award className="w-3 h-3" /> 破關 {gamification.bossesDefeated} 魔王
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 mt-1">
+                <div className="w-28 sm:w-36 h-1.5 rounded-full bg-[var(--border)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--primary)] transition-all duration-500"
+                    style={{ width: `${Math.max(4, levelInfo.progressPct)}%` }}
+                  />
+                </div>
+                <span className="text-[11px] text-[var(--muted)] tabular-nums">
+                  {levelInfo.xp} XP（距升級還差 {levelInfo.xpToNext}）
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold tabular-nums">
+              <Flame className="w-3.5 h-3.5 text-amber-500" />
+              {streak} 天連勝
+            </span>
+            <span
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold tabular-nums text-sky-600 dark:text-sky-400"
+              title={`免死金牌：忙碌漏簽時自動保住連勝火苗！每連勝 5 天自動補送 1 張（上限 2 張），再連勝 ${daysToNextShield} 天送下 1 張`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              {gamification.freezes}/2 護盾
+            </span>
+          </div>
+        </div>
+
+        {/* Daily 3 Micro-Bounties (Zeigarnik effect: seeing 2/3 nudges completion!) */}
+        <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--fg)]">
+              今日懸賞小任務 ({bountiesDoneCount}/3)
+              {bountiesDoneCount === 2 && (
+                <span className="ml-1.5 text-[var(--warning)] font-bold">只差最後 1 格就拿 +30 XP！</span>
+              )}
+              {bountiesDoneCount === 3 && (
+                <span className="ml-1.5 text-[var(--success)] font-bold">✓ 全破關！今天超棒！</span>
+              )}
+            </span>
+            <span className="text-[11px] text-[var(--muted)]">全滿額外 +30 XP</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {bounties.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  if (b.id === 'blind') onLaunchStep3('skeleton');
+                  else if (b.id === 'card') onLaunchStep1();
+                }}
+                className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                  b.done
+                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-[var(--surface)] border-[var(--border)] text-[var(--fg)] hover:border-[var(--primary)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  {b.done ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  ) : (
+                    <Circle className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                  )}
+                  <span className="text-[10px] font-mono tabular-nums opacity-75">{b.progressText}</span>
+                </div>
+                <div className="text-[11px] font-semibold mt-1 leading-tight line-clamp-1">
+                  {b.label}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Zero-Friction 30-Second Warm-Up Card (Immediate action right on home screen!) */}
+      {warmupCard && (
+        <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border-2 border-[var(--primary)]/35 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)] shrink-0">
+                <Zap className="w-3.5 h-3.5" /> 30 秒開門熱身題
+              </span>
+              <span className="text-xs font-semibold text-[var(--muted)] truncate">
+                {getSubjectById(warmupCard.subjectId).name}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWarmupFlipped(false);
+                setWarmupSkip((n) => n + 1);
+              }}
+              className="inline-flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--primary)] cursor-pointer shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> 換一題
+            </button>
+          </div>
+
+          <div
+            onClick={() => !warmupFlipped && setWarmupFlipped(true)}
+            className={`p-3.5 sm:p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-3 ${
+              !warmupFlipped ? 'cursor-pointer hover:border-[var(--primary)] transition' : ''
+            }`}
+          >
+            <RichContent content={warmupCard.front} className="text-sm sm:text-base font-medium" />
+
+            {!warmupFlipped ? (
+              <button
+                type="button"
+                onClick={() => setWarmupFlipped(true)}
+                className="tap-scale w-full min-h-[42px] py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
+              >
+                想一下答案 → 點我看解答（順手保連勝！）
+              </button>
+            ) : (
+              <div className="card-reveal pt-3 border-t border-[var(--border)] space-y-3">
+                <RichContent content={warmupCard.back} className="text-sm sm:text-base" />
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRateWarmupCard(warmupCard.id, 2);
+                      setWarmupFlipped(false);
+                      setWarmupSkip((n) => n + 1);
+                    }}
+                    className="tap-scale min-h-[44px] py-2 px-3 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--warning)] text-xs sm:text-sm font-bold text-[var(--warning)] cursor-pointer"
+                  >
+                    有點忘・明天再來 (+10 XP)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRateWarmupCard(warmupCard.id, 3);
+                      setWarmupFlipped(false);
+                      setWarmupSkip((n) => n + 1);
+                    }}
+                    className="tap-scale min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                  >
+                    ✓ 記住了！下一題 (+15 XP)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* 3. Daily Anti-Burnout 3-Step Interleaved Menu */}
       <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-base sm:text-lg font-bold">今日三步交錯菜單</h2>
             <p className="text-sm text-[var(--muted)] mt-0.5">
-              太累時<strong className="text-[var(--fg)]">只做完 Step 1（3 分鐘）今天就過關！</strong>
+              太累時<strong className="text-[var(--fg)]">做完上面熱身題或 Step 1 就過關！</strong>
             </p>
           </div>
           <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] tabular-nums font-medium">
@@ -256,7 +473,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
           <div>
             <h3 className="text-base font-bold">近 28 天微習慣熱度圖</h3>
             <p className="text-xs text-[var(--muted)]">
-              每天 {goal} 點（3 分鐘）就亮滿格，靠不斷線打敗倦怠。
+              每天 {goal} 點（3 分鐘）就亮滿格；🛡️ 藍格代表免死金牌自動幫你擋掉斷簽。
             </p>
           </div>
           <button
@@ -269,8 +486,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
         <div className="heatmap-grid">
           {heatDays.map((day) => {
-            const bg =
-              day.cnt === 0
+            const bg = day.isFrozen
+              ? '#0284c7'
+              : day.cnt === 0
                 ? 'var(--surface)'
                 : day.cnt >= goal
                   ? 'var(--success)'
@@ -278,16 +496,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
             return (
               <div
                 key={day.iso}
-                title={`${day.iso}：完成 ${day.cnt} 點`}
+                title={day.isFrozen ? `${day.iso}：🛡️ 免死金牌守護連勝` : `${day.iso}：完成 ${day.cnt} 點`}
                 className={`h-8 rounded-lg flex items-center justify-center text-xs border ${
                   day.isToday ? 'border-[var(--primary)] font-bold' : 'border-transparent'
                 }`}
                 style={{
                   background: bg,
-                  color: day.cnt >= goal ? '#ffffff' : 'var(--fg)'
+                  color: day.cnt >= goal || day.isFrozen ? '#ffffff' : 'var(--fg)'
                 }}
               >
-                {day.isToday ? '今' : ''}
+                {day.isFrozen ? '🛡️' : day.isToday ? '今' : ''}
               </div>
             );
           })}

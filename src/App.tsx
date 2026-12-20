@@ -12,6 +12,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
+import { CelebrationEvent, CelebrationOverlay } from './components/CelebrationOverlay';
 import { CloudSyncModal } from './components/CloudSyncModal';
 import { ConvertView } from './components/ConvertView';
 import { GuideModal } from './components/GuideModal';
@@ -25,7 +26,13 @@ import { TodayView } from './components/TodayView';
 import { getSubjectById, SUBJECTS } from './data/subjects';
 import { addDaysISO, daysUntil, todayISO } from './lib/date';
 import {
-  computeStreak,
+  autoApplyStreakFreeze,
+  computeStreakWithFreezes,
+  createDefaultGamification,
+  getDailyBounties,
+  getLevelInfo
+} from './lib/gamification';
+import {
   createInitialState,
   isExampleDue,
   loadLocalState,
@@ -56,6 +63,7 @@ export default function App() {
   const [state, setState] = useState<WorkbenchState>(() => loadLocalState());
   const [activeTab, setActiveTab] = useState<TabKey>('today');
   const [toast, setToast] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationEvent | null>(null);
 
   const [practiceModePreset, setPracticeModePreset] = useState<PracticeMode>('skeleton');
   const [practiceBossPreset, setPracticeBossPreset] = useState<boolean>(false);
@@ -208,9 +216,93 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
+  const triggerCelebration = useCallback((ev: Omit<CelebrationEvent, 'id'>) => {
+    setCelebration({ ...ev, id: Date.now() });
+  }, []);
+
+  // Automatically protect streak if yesterday was missed while user holds a Freeze Shield
+  useEffect(() => {
+    const { nextState, usedFreezeForDate } = autoApplyStreakFreeze(state);
+    if (usedFreezeForDate) {
+      setState(nextState);
+      showNotice(`🛡️ 免死金牌已自動發動！幫你保住 ${usedFreezeForDate} 的連勝火苗！`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /**
+   * Applies XP gain, checks 3/3 daily bounty bonus (+30 XP), 5-day streak shield grant,
+   * and level-up transitions inside any state update.
+   */
+  const enrichWithGamification = (
+    prev: WorkbenchState,
+    next: WorkbenchState,
+    baseXp: number,
+    bossDefeatedNow = false
+  ): {
+    finalState: WorkbenchState;
+    leveledUpTo: { level: number; title: string } | null;
+    earnedShield: boolean;
+    earnedBountyBonus: boolean;
+    totalXpGain: number;
+  } => {
+    const today = todayISO();
+    const prevG = prev.gamification || createDefaultGamification();
+    const prevLevel = getLevelInfo(prevG.xp).level;
+
+    let totalXpGain = baseXp;
+    let bountyBonusDate = prevG.bountyBonusDate;
+    let earnedBountyBonus = false;
+    const allBountiesDone = getDailyBounties(next).every((b) => b.done);
+    if (allBountiesDone && bountyBonusDate !== today) {
+      totalXpGain += 30;
+      bountyBonusDate = today;
+      earnedBountyBonus = true;
+    }
+
+    const nextStreak = computeStreakWithFreezes(next.activityLog, prevG.frozenDates);
+    let freezes = prevG.freezes;
+    let lastFreezeGrantStreak = prevG.lastFreezeGrantStreak || 0;
+    let earnedShield = false;
+    if (nextStreak >= 5 && nextStreak % 5 === 0 && nextStreak > lastFreezeGrantStreak) {
+      lastFreezeGrantStreak = nextStreak;
+      if (freezes < 2) {
+        freezes += 1;
+        earnedShield = true;
+      }
+    }
+
+    const nextXp = (prevG.xp || 0) + totalXpGain;
+    const nextLevelInfo = getLevelInfo(nextXp);
+    const leveledUpTo =
+      nextLevelInfo.level > prevLevel
+        ? { level: nextLevelInfo.level, title: nextLevelInfo.title }
+        : null;
+
+    return {
+      finalState: {
+        ...next,
+        gamification: {
+          ...prevG,
+          xp: nextXp,
+          freezes,
+          lastFreezeGrantStreak,
+          bossesDefeated: (prevG.bossesDefeated || 0) + (bossDefeatedNow ? 1 : 0),
+          bountyBonusDate
+        }
+      },
+      leveledUpTo,
+      earnedShield,
+      earnedBountyBonus,
+      totalXpGain
+    };
+  };
+
   const handleRateCard = (cardId: string, quality: 1 | 2 | 3 | 4) => {
     const today = todayISO();
     let hitDailyGoal = false;
+    let pendingCeleb: Omit<CelebrationEvent, 'id'> | null = null;
+    const baseXp = quality >= 3 ? 15 : 10;
 
     updateState((prev) => {
       const target = prev.cards.find((c) => c.id === cardId);
@@ -243,11 +335,14 @@ export default function App() {
           ? [...prev.cards.filter((c) => c.id !== cardId), updatedCard]
           : prev.cards.map((c) => (c.id === cardId ? updatedCard : c));
 
-      const nextCount = (prev.activityLog[today] || 0) + 1;
-      if (nextCount === prev.settings.dailyGoal) hitDailyGoal = true;
+      const prevCount = prev.activityLog[today] || 0;
+      const nextCount = prevCount + 1;
+      if (prevCount < prev.settings.dailyGoal && nextCount >= prev.settings.dailyGoal) {
+        hitDailyGoal = true;
+      }
 
       const isQuickWin = target.subjectId === 'construction' || target.subjectId === 'surveying';
-      return {
+      const draftNext: WorkbenchState = {
         ...prev,
         cards: nextCards,
         activityLog: { ...prev.activityLog, [today]: nextCount },
@@ -258,10 +353,44 @@ export default function App() {
           calcCardCount: prev.todayTasksDone.calcCardCount + (isQuickWin ? 0 : 1)
         }
       };
+
+      const res = enrichWithGamification(prev, draftNext, baseXp, false);
+      if (res.leveledUpTo) {
+        pendingCeleb = {
+          title: `升級 Lv.${res.leveledUpTo.level}・${res.leveledUpTo.title}！`,
+          subtitle: '持續微習慣正在把你推向土木技師榜單',
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (res.earnedShield) {
+        pendingCeleb = {
+          title: '🛡️ 獲得 1 張連勝免死金牌！',
+          subtitle: '連續打卡 5 天獎勵，忙到爆那天幫你保住火苗',
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (res.earnedBountyBonus) {
+        pendingCeleb = {
+          title: '🎯 今日 3 格懸賞全部破關！',
+          subtitle: '額外獲得 +30 XP 獎勵，今天超穩！',
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (hitDailyGoal) {
+        pendingCeleb = {
+          title: '🔥 今日微目標達標！',
+          subtitle: '就算等下直接去睡覺也已經贏過昨天了！',
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      }
+      return res.finalState;
     });
 
-    if (hitDailyGoal) {
-      showNotice('今日微目標達標！就算等下直接去睡覺也已經贏了！');
+    if (pendingCeleb) {
+      triggerCelebration(pendingCeleb);
+    } else if (quality >= 3) {
+      showNotice(`✓ 已記錄熟練度（+${baseXp} XP）`);
     }
   };
 
@@ -274,12 +403,19 @@ export default function App() {
     const today = todayISO();
     const now = new Date().toISOString();
     let scheduleLabel = '';
+    let pendingCeleb: Omit<CelebrationEvent, 'id'> | null = null;
+
     updateState((prev) => {
+      let defeatedBossLabel: string | null = null;
       const nextExamples = prev.examples.map((ex) => {
         if (ex.id !== exampleId) return ex;
         const sched = previewExampleSchedule(ex, maxHintLevel, failed);
         scheduleLabel = `${sched.familiarityLabel} → ${sched.label}`;
         const struggled = failed || maxHintLevel >= 3;
+        const wasBoss = ex.status === 'stuck' || (ex.struggleCount || 0) > 0;
+        if (wasBoss && !failed && maxHintLevel <= 1) {
+          defeatedBossLabel = ex.exampleLabel;
+        }
         return {
           ...ex,
           status: sched.status,
@@ -294,12 +430,22 @@ export default function App() {
           updatedAt: now
         };
       });
-      return {
+
+      const prevCount = prev.activityLog[today] || 0;
+      const nextCount = prevCount + (mode === 'fullcalc' ? 3 : 2);
+      const hitDailyGoal =
+        prevCount < prev.settings.dailyGoal && nextCount >= prev.settings.dailyGoal;
+
+      const baseXp =
+        (defeatedBossLabel ? 50 : 0) +
+        (failed ? 10 : maxHintLevel === 0 ? 35 : mode === 'fullcalc' ? 35 : 20);
+
+      const draftNext: WorkbenchState = {
         ...prev,
         examples: nextExamples,
         activityLog: {
           ...prev.activityLog,
-          [today]: (prev.activityLog[today] || 0) + (mode === 'fullcalc' ? 3 : 2)
+          [today]: nextCount
         },
         todayTasksDone: {
           ...prev.todayTasksDone,
@@ -311,8 +457,63 @@ export default function App() {
           fullCalcCount: prev.weeklyPracticeRatio.fullCalcCount + (mode === 'fullcalc' ? 1 : 0)
         }
       };
+
+      const res = enrichWithGamification(prev, draftNext, baseXp, Boolean(defeatedBossLabel));
+
+      if (res.leveledUpTo) {
+        pendingCeleb = {
+          title: `升級 Lv.${res.leveledUpTo.level}・${res.leveledUpTo.title}！`,
+          subtitle: defeatedBossLabel
+            ? `同時擊敗大魔王 ${defeatedBossLabel}！`
+            : scheduleLabel,
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (defeatedBossLabel) {
+        pendingCeleb = {
+          title: `🏆 擊敗大魔王 ${defeatedBossLabel}！`,
+          subtitle: `靠自己解出原本卡關的魔王題 → ${scheduleLabel}`,
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (res.earnedShield) {
+        pendingCeleb = {
+          title: '🛡️ 獲得 1 張連勝免死金牌！',
+          subtitle: '連續打卡 5 天獎勵，忙到爆那天幫你保住火苗',
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (res.earnedBountyBonus) {
+        pendingCeleb = {
+          title: '🎯 今日 3 格懸賞全部破關！',
+          subtitle: '額外獲得 +30 XP 獎勵！',
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (hitDailyGoal) {
+        pendingCeleb = {
+          title: '🔥 今日微目標達標！',
+          subtitle: scheduleLabel,
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (!failed && maxHintLevel === 0) {
+        pendingCeleb = {
+          title: '⚡ 0 提示獨立秒殺！',
+          subtitle: scheduleLabel,
+          xpDelta: res.totalXpGain,
+          intensity: 'mini'
+        };
+      }
+
+      return res.finalState;
     });
-    showNotice(scheduleLabel ? `已記錄：${scheduleLabel}` : '已記錄本次盲測結果！');
+
+    if (pendingCeleb) {
+      triggerCelebration(pendingCeleb);
+    } else {
+      showNotice(scheduleLabel ? `已記錄：${scheduleLabel}` : '已記錄本次盲測結果！');
+    }
   };
 
   const handleImportAssets = (newCards: StudyCard[], newExamples: BlindExample[]) => {
@@ -567,7 +768,10 @@ export default function App() {
   const today = todayISO();
   const countdown = daysUntil(state.settings.examDate);
   const todayCount = state.activityLog[today] || 0;
-  const streak = computeStreak(state.activityLog);
+  const streak = computeStreakWithFreezes(
+    state.activityLog,
+    state.gamification?.frozenDates || []
+  );
   const dueCount = state.cards.filter(
     (c) => !state.exemptSubjects[c.subjectId] && (!c.dueDate || c.dueDate <= today)
   ).length;
@@ -736,6 +940,7 @@ export default function App() {
         {activeTab === 'today' && (
           <TodayView
             state={state}
+            onRateWarmupCard={handleRateCard}
             onLaunchStep1={() => {
               setReviewPresetType('quick_win');
               setReviewBanner('Step 1（3 分鐘）：施工法 ＋ 工程測量搶分包');
@@ -877,6 +1082,9 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Confetti & Achievement Celebration Overlay */}
+      <CelebrationOverlay event={celebration} onDone={() => setCelebration(null)} />
 
       {/* Toast (positioned above bottom tab bar on mobile) */}
       {toast && (
