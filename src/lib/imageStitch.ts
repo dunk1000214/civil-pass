@@ -61,7 +61,10 @@ export async function stitchImagesVertically(
     }
   });
 
-  return canvas.toDataURL('image/jpeg', 0.78);
+  const outUrl = canvas.toDataURL('image/jpeg', 0.78);
+  canvas.width = 0;
+  canvas.height = 0;
+  return outUrl;
 }
 
 /**
@@ -84,7 +87,10 @@ export function compressImageFile(file: File, maxWidth = 960): Promise<string> {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.74));
+        const outUrl = canvas.toDataURL('image/jpeg', 0.74);
+        canvas.width = 0;
+        canvas.height = 0;
+        resolve(outUrl);
       } catch (err) {
         reject(err);
       }

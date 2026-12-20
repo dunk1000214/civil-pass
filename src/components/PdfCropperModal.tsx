@@ -152,6 +152,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [rangeStart, setRangeStart] = useState<number>(1);
   const [rangeEnd, setRangeEnd] = useState<number>(12);
   const [skipUnmatched, setSkipUnmatched] = useState<boolean>(true);
+  const [autoSaveOnBatch, setAutoSaveOnBatch] = useState<boolean>(true);
   const abortBatchRef = useRef<boolean>(false);
 
   // Import state
@@ -159,6 +160,11 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+
+  const releaseCanvas = (c: HTMLCanvasElement) => {
+    c.width = 0;
+    c.height = 0;
+  };
 
   useEffect(() => {
     setProvider(settings.aiVisionProvider || 'gemini');
@@ -197,11 +203,13 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       const canvas = canvasRef.current;
       if (!canvas) return;
       setRenderingPage(true);
+      let page: pdfjsLib.PDFPageProxy | null = null;
       try {
-        const page = await doc.getPage(targetPage);
-        const viewport = page.getViewport({ scale: 1.75 });
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
+        page = await doc.getPage(targetPage);
+        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        const viewport = page.getViewport({ scale: isMobile ? 1.35 : 1.65 });
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.fillStyle = '#ffffff';
@@ -211,16 +219,22 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       } catch (err) {
         setAiError(`頁面顯示失敗：${err instanceof Error ? err.message : '未知錯誤'}`);
       } finally {
+        try {
+          page?.cleanup();
+        } catch {
+          // ignore
+        }
         setRenderingPage(false);
       }
     },
     []
   );
 
+  // Skip preview canvas rendering while batch AI scan is running to save iOS Safari GPU RAM!
   useEffect(() => {
-    if (!open || !pdfDoc) return;
+    if (!open || !pdfDoc || aiBusy) return;
     renderPageToCanvas(pdfDoc, pageNum);
-  }, [open, pdfDoc, pageNum, renderPageToCanvas]);
+  }, [open, pdfDoc, pageNum, aiBusy, renderPageToCanvas]);
 
   if (!open) return null;
 
@@ -229,6 +243,13 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiError('');
     setAiStatus('');
     try {
+      if (pdfDoc) {
+        try {
+          await pdfDoc.cleanup();
+        } catch {
+          // ignore
+        }
+      }
       const buf = await file.arrayBuffer();
       const doc = await pdfjsLib.getDocument({
         data: buf,
@@ -252,44 +273,170 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     }
   };
 
-  /** Renders any page offscreen and returns a Canvas */
-  const renderPageOffscreen = async (
-    doc: pdfjsLib.PDFDocumentProxy,
-    pNum: number,
-    scale = 1.6
-  ): Promise<HTMLCanvasElement> => {
-    const page = await doc.getPage(pNum);
-    const viewport = page.getViewport({ scale });
-    const off = document.createElement('canvas');
-    off.width = viewport.width;
-    off.height = viewport.height;
-    const ctx = off.getContext('2d')!;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, off.width, off.height);
-    await page.render({ canvasContext: ctx, viewport, canvas: off }).promise;
-    return off;
-  };
-
-  /** Produces a lightweight 800px-wide JPEG (~55KB) for fast AI bounding-box detection */
+  /**
+   * Produces a lightweight 760px-wide JPEG (~50KB) for fast AI bounding-box detection
+   * and immediately frees both canvas GPU RAM and pdf.js page buffers to prevent iOS Safari OOM crashes.
+   */
   const renderPageForAi = async (
     doc: pdfjsLib.PDFDocumentProxy,
     pNum: number
   ): Promise<VisionPageInput> => {
-    const page = await doc.getPage(pNum);
-    const baseVp = page.getViewport({ scale: 1 });
-    const scale = Math.min(1.2, 800 / Math.max(1, baseVp.width));
-    const viewport = page.getViewport({ scale });
+    let page: pdfjsLib.PDFPageProxy | null = null;
     const off = document.createElement('canvas');
-    off.width = Math.round(viewport.width);
-    off.height = Math.round(viewport.height);
-    const ctx = off.getContext('2d')!;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, off.width, off.height);
-    await page.render({ canvasContext: ctx, viewport, canvas: off }).promise;
-    return {
-      pageNum: pNum,
-      dataUrl: off.toDataURL('image/jpeg', 0.65)
-    };
+    try {
+      page = await doc.getPage(pNum);
+      const baseVp = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.15, 760 / Math.max(1, baseVp.width));
+      const viewport = page.getViewport({ scale });
+      off.width = Math.round(viewport.width);
+      off.height = Math.round(viewport.height);
+      const ctx = off.getContext('2d')!;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, off.width, off.height);
+      await page.render({ canvasContext: ctx, viewport, canvas: off }).promise;
+      return {
+        pageNum: pNum,
+        dataUrl: off.toDataURL('image/jpeg', 0.62)
+      };
+    } finally {
+      releaseCanvas(off);
+      try {
+        page?.cleanup();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  /**
+   * Memory-safe single-page streaming cropper:
+   * Renders ONLY ONE PDF page at a time, crops all boxes on that page to JPEG strings,
+   * and IMMEDIATELY releases GPU canvas + pdf.js page memory before moving to the next page!
+   * Peak GPU RAM stays ~10 MB even when importing 50+ pages on iPhone Safari.
+   */
+  const cropBoxesSafely = async (
+    doc: pdfjsLib.PDFDocumentProxy,
+    targetBoxes: CropBox[]
+  ): Promise<{ attachments: BatchImageAttachment[]; newExamples: BlindExample[] }> => {
+    // Group boxes by pageNum so each PDF page is rendered & disposed exactly once
+    const boxesByPage = new Map<number, CropBox[]>();
+    targetBoxes.forEach((b) => {
+      const list = boxesByPage.get(b.pageNum) || [];
+      list.push(b);
+      boxesByPage.set(b.pageNum, list);
+    });
+
+    const boxDataUrlMap = new Map<string, string>();
+    const sortedPages = Array.from(boxesByPage.keys()).sort((a, b) => a - b);
+
+    for (const pNum of sortedPages) {
+      const pageBoxList = boxesByPage.get(pNum) || [];
+      let page: pdfjsLib.PDFPageProxy | null = null;
+      const pageCanvas = document.createElement('canvas');
+      try {
+        page = await doc.getPage(pNum);
+        const baseVp = page.getViewport({ scale: 1 });
+        // Target ~1150px wide (~scale 1.5-1.7) for sharp text without blowing iOS GPU memory
+        const scale = Math.min(1.75, Math.max(1.3, 1150 / Math.max(1, baseVp.width)));
+        const viewport = page.getViewport({ scale });
+        pageCanvas.width = Math.round(viewport.width);
+        pageCanvas.height = Math.round(viewport.height);
+        const ctx = pageCanvas.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+        await page.render({ canvasContext: ctx, viewport, canvas: pageCanvas }).promise;
+
+        for (const box of pageBoxList) {
+          const sx = Math.round((box.xmin / 1000) * pageCanvas.width);
+          const sy = Math.round((box.ymin / 1000) * pageCanvas.height);
+          const sw = Math.max(20, Math.round(((box.xmax - box.xmin) / 1000) * pageCanvas.width));
+          const sh = Math.max(20, Math.round(((box.ymax - box.ymin) / 1000) * pageCanvas.height));
+          const maxW = 960;
+          const outScale = sw > maxW ? maxW / sw : 1;
+          const out = document.createElement('canvas');
+          try {
+            out.width = Math.round(sw * outScale);
+            out.height = Math.round(sh * outScale);
+            const octx = out.getContext('2d')!;
+            octx.fillStyle = '#ffffff';
+            octx.fillRect(0, 0, out.width, out.height);
+            octx.drawImage(pageCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+            boxDataUrlMap.set(box.id, out.toDataURL('image/jpeg', 0.78));
+          } finally {
+            releaseCanvas(out);
+          }
+        }
+      } finally {
+        releaseCanvas(pageCanvas);
+        try {
+          page?.cleanup();
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // Group boxes by targetExampleId so multi-page crops for the SAME question auto-stitch!
+    const groupedByTarget = new Map<string, CropBox[]>();
+    const newBoxes: CropBox[] = [];
+    targetBoxes.forEach((b) => {
+      if (b.targetExampleId === '__new__') {
+        newBoxes.push(b);
+      } else if (b.targetExampleId) {
+        const list = groupedByTarget.get(b.targetExampleId) || [];
+        list.push(b);
+        groupedByTarget.set(b.targetExampleId, list);
+      }
+    });
+
+    const attachments: BatchImageAttachment[] = [];
+    for (const [exampleId, group] of groupedByTarget.entries()) {
+      const sorted = [...group].sort((a, b) =>
+        a.pageNum !== b.pageNum ? a.pageNum - b.pageNum : a.ymin - b.ymin
+      );
+      const crops = sorted.map((b) => boxDataUrlMap.get(b.id) || '').filter(Boolean);
+      if (crops.length === 0) continue;
+
+      const existingEx = examples.find((e) => e.id === exampleId);
+      const shouldAppendToOld =
+        Boolean(existingEx?.questionImage) && sorted.some((b) => b.mergeMode === 'append');
+
+      const toStitch = shouldAppendToOld ? [existingEx!.questionImage!, ...crops] : crops;
+      const finalImg =
+        toStitch.length > 1 ? await stitchImagesVertically(toStitch, 960) : toStitch[0];
+      attachments.push({ exampleId, imageData: finalImg });
+    }
+
+    const now = new Date().toISOString();
+    const baseChapter = pdfName.replace(/\.pdf$/i, '') || 'PDF 講義切題';
+    const newExamples: BlindExample[] = newBoxes
+      .map((box, idx): BlindExample | null => {
+        const img = boxDataUrlMap.get(box.id);
+        if (!img) return null;
+        return {
+          id: `pdf_ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+          subjectId,
+          chapter: baseChapter,
+          typeTitle: `${getSubjectById(subjectId).short}・PDF 切題`,
+          typeIndex: idx + 1,
+          totalTypes: newBoxes.length,
+          exampleLabel: box.label.startsWith('【') ? box.label : `【${box.label}】`,
+          pageRef: `PDF p.${box.pageNum}`,
+          summaryAndAnswer: '（請核對講義解答，或後續從 NotebookLM 補入詳解）',
+          hint1Direction: '先辨識結構類型、邊界條件與受力／求解目標。',
+          hint2Formulas: '列出本題型核心公式並檢查單位一致性。',
+          hint3Sop: '依標準步驟列出平衡、變形相容或規範檢核式。',
+          hint4Trap: '檢查正負號、單位換算與規範折減係數。',
+          status: 'untested',
+          lastMode: null,
+          lastPracticed: null,
+          questionImage: img,
+          updatedAt: now
+        };
+      })
+      .filter((x): x is BlindExample => x !== null);
+
+    return { attachments, newExamples };
   };
 
   /**
@@ -337,10 +484,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
 
   const scanPagesChunk = async (
     pageNums: number[],
-    activeKey: string
-  ): Promise<{ found: number; matched: number; modelUsed: string }> => {
-    if (!pdfDoc || pageNums.length === 0) return { found: 0, matched: 0, modelUsed: '' };
-    const pageInputs = await Promise.all(pageNums.map((p) => renderPageForAi(pdfDoc, p)));
+    activeKey: string,
+    autoSaveMatched = false
+  ): Promise<{ found: number; matched: number; autoSaved: number; modelUsed: string }> => {
+    if (!pdfDoc || pageNums.length === 0) {
+      return { found: 0, matched: 0, autoSaved: 0, modelUsed: '' };
+    }
+    // Render SEQUENTIALLY (1 page at a time, NOT Promise.all) to keep iOS Safari GPU RAM tiny!
+    const pageInputs: VisionPageInput[] = [];
+    for (const p of pageNums) {
+      pageInputs.push(await renderPageForAi(pdfDoc, p));
+    }
     const candidateLabels = matchPool.map((e) => e.exampleLabel);
 
     let result;
@@ -386,11 +540,35 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         };
       });
 
-    setBoxes((prev) => [
-      ...prev.filter((b) => !(pageSet.has(b.pageNum) && b.source === 'ai')),
-      ...newBoxes
-    ]);
-    return { found: newBoxes.length, matched: matchedCount, modelUsed: result.modelUsed };
+    let autoSaved = 0;
+    let remainingBoxes = newBoxes;
+    if (autoSaveMatched) {
+      const toSaveNow = newBoxes.filter(
+        (b) => b.targetExampleId && b.targetExampleId !== '' && b.targetExampleId !== '__new__'
+      );
+      if (toSaveNow.length > 0) {
+        const { attachments } = await cropBoxesSafely(pdfDoc, toSaveNow);
+        if (attachments.length > 0) {
+          onBatchImport(attachments, []);
+          autoSaved = attachments.length;
+        }
+        const savedBoxIds = new Set(toSaveNow.map((b) => b.id));
+        remainingBoxes = newBoxes.filter((b) => !savedBoxIds.has(b.id));
+      }
+    }
+
+    if (remainingBoxes.length > 0 || !autoSaveMatched) {
+      setBoxes((prev) => [
+        ...prev.filter((b) => !(pageSet.has(b.pageNum) && b.source === 'ai')),
+        ...remainingBoxes
+      ]);
+    }
+    return {
+      found: newBoxes.length,
+      matched: matchedCount,
+      autoSaved,
+      modelUsed: result.modelUsed
+    };
   };
 
   const ensureProviderSaved = () => {
@@ -413,7 +591,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiError('');
     setAiStatus(`✨ 正在用 ${AI_PROVIDER_META[provider].short} 極速辨識第 ${pageNum} 頁...`);
     try {
-      const { found, matched, modelUsed } = await scanPagesChunk([pageNum], activeApiKey);
+      const { found, matched, modelUsed } = await scanPagesChunk([pageNum], activeApiKey, false);
       setAiStatus(
         found > 0
           ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、配對 ${matched} 題！`
@@ -450,41 +628,58 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiError('');
     let totalFound = 0;
     let totalMatched = 0;
+    let totalAutoSaved = 0;
+    let lastCompletedPage = start;
 
     try {
       for (let p = start; p <= end; p += chunkSize) {
         if (abortBatchRef.current) {
-          setAiStatus(`已停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`);
+          setAiStatus(
+            autoSaveOnBatch
+              ? `已停止（已掃至第 ${lastCompletedPage} 頁）：共自動存入 ${totalAutoSaved} 題！下次點批次掃描會從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
+              : `已停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`
+          );
           break;
         }
         const chunk: number[] = [];
         for (let k = p; k < p + chunkSize && k <= end; k++) chunk.push(k);
-        setPageNum(chunk[0]);
+        const chunkLast = chunk[chunk.length - 1];
         setAiStatus(
           chunk.length > 1
-            ? `🚀 ${AI_PROVIDER_META[provider].short} 打包掃描第 ${chunk[0]}～${chunk[chunk.length - 1]} / ${end} 頁（4頁合1次請求・已配對 ${totalMatched} 題）...`
-            : `🚀 ${AI_PROVIDER_META[provider].short} 掃描中：第 ${chunk[0]} / ${end} 頁（已配對 ${totalMatched} 題）...`
+            ? `🚀 ${AI_PROVIDER_META[provider].short} 低記憶體打包掃描第 ${chunk[0]}～${chunkLast} / ${end} 頁${autoSaveOnBatch ? `（已即時存檔 ${totalAutoSaved} 題）` : `（已配對 ${totalMatched} 題）`}...`
+            : `🚀 ${AI_PROVIDER_META[provider].short} 掃描第 ${chunk[0]} / ${end} 頁${autoSaveOnBatch ? `（已即時存檔 ${totalAutoSaved} 題）` : `（已配對 ${totalMatched} 題）`}...`
         );
-        const res = await scanPagesChunk(chunk, activeApiKey);
+        const res = await scanPagesChunk(chunk, activeApiKey, autoSaveOnBatch);
         totalFound += res.found;
         totalMatched += res.matched;
+        totalAutoSaved += res.autoSaved;
+        lastCompletedPage = chunkLast;
+        // Advance start page so user can seamlessly resume if interrupted or rate-limited
+        if (chunkLast < end) {
+          setRangeStart(chunkLast + 1);
+        }
         if (p + chunkSize <= end && !abortBatchRef.current) {
           await new Promise((r) => setTimeout(r, 350));
         }
       }
       if (!abortBatchRef.current) {
         setAiStatus(
-          `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，自動配對現有題庫 ${totalMatched} 題。`
+          autoSaveOnBatch
+            ? `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，其中 ${totalAutoSaved} 題已自動裁切入庫並同步雲端！`
+            : `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，自動配對現有題庫 ${totalMatched} 題。`
         );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '批次辨識中斷';
+      const savedNote =
+        totalAutoSaved > 0 ? `（前面已自動存檔 ${totalAutoSaved} 題，不會遺失！）` : '';
       setAiError(
         msg === 'RATE_LIMIT'
-          ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限！建議點上方「AI 引擎設定」改切 Groq（免費 1,000 次/天）或改用「手動拉框」。`
-          : msg
+          ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限${savedNote} 建議切 Groq 或稍後從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
+          : `${msg}${savedNote}`
       );
     } finally {
+      setPageNum(lastCompletedPage);
       setAiBusy(false);
     }
   };
@@ -655,87 +850,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setImporting(true);
     setAiError('');
     try {
-      const pageSet = Array.from(new Set(validBoxes.map((b) => b.pageNum)));
-      const pageCanvases = new Map<number, HTMLCanvasElement>();
-      for (const p of pageSet) {
-        pageCanvases.set(p, await renderPageOffscreen(pdfDoc, p, 2.0));
-      }
-
-      const cropBoxToDataUrl = (box: CropBox): string => {
-        const srcCanvas = pageCanvases.get(box.pageNum)!;
-        const sx = Math.round((box.xmin / 1000) * srcCanvas.width);
-        const sy = Math.round((box.ymin / 1000) * srcCanvas.height);
-        const sw = Math.max(20, Math.round(((box.xmax - box.xmin) / 1000) * srcCanvas.width));
-        const sh = Math.max(20, Math.round(((box.ymax - box.ymin) / 1000) * srcCanvas.height));
-        const maxW = 960;
-        const scale = sw > maxW ? maxW / sw : 1;
-        const out = document.createElement('canvas');
-        out.width = Math.round(sw * scale);
-        out.height = Math.round(sh * scale);
-        const ctx = out.getContext('2d')!;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, out.width, out.height);
-        ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
-        return out.toDataURL('image/jpeg', 0.78);
-      };
-
-      // Group boxes by targetExampleId so multi-page crops for the SAME question auto-stitch!
-      const groupedByTarget = new Map<string, CropBox[]>();
-      const newBoxes: CropBox[] = [];
-      validBoxes.forEach((b) => {
-        if (b.targetExampleId === '__new__') {
-          newBoxes.push(b);
-        } else {
-          const list = groupedByTarget.get(b.targetExampleId) || [];
-          list.push(b);
-          groupedByTarget.set(b.targetExampleId, list);
-        }
-      });
-
-      const attachments: BatchImageAttachment[] = [];
-      for (const [exampleId, group] of groupedByTarget.entries()) {
-        // Sort by pageNum then vertical position (top to bottom)
-        const sorted = [...group].sort((a, b) =>
-          a.pageNum !== b.pageNum ? a.pageNum - b.pageNum : a.ymin - b.ymin
-        );
-        const crops = sorted.map(cropBoxToDataUrl);
-        const existingEx = examples.find((e) => e.id === exampleId);
-        const shouldAppendToOld =
-          Boolean(existingEx?.questionImage) &&
-          sorted.some((b) => b.mergeMode === 'append');
-
-        const toStitch = shouldAppendToOld
-          ? [existingEx!.questionImage!, ...crops]
-          : crops;
-
-        const finalImg =
-          toStitch.length > 1 ? await stitchImagesVertically(toStitch, 960) : toStitch[0];
-        attachments.push({ exampleId, imageData: finalImg });
-      }
-
-      const now = new Date().toISOString();
-      const baseChapter = pdfName.replace(/\.pdf$/i, '') || 'PDF 講義切題';
-      const newExamples: BlindExample[] = newBoxes.map((box, idx) => ({
-        id: `pdf_ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-        subjectId,
-        chapter: baseChapter,
-        typeTitle: `${getSubjectById(subjectId).short}・PDF 切題`,
-        typeIndex: idx + 1,
-        totalTypes: newBoxes.length,
-        exampleLabel: box.label.startsWith('【') ? box.label : `【${box.label}】`,
-        pageRef: `PDF p.${box.pageNum}`,
-        summaryAndAnswer: '（請核對講義解答，或後續從 NotebookLM 補入詳解）',
-        hint1Direction: '先辨識結構類型、邊界條件與受力／求解目標。',
-        hint2Formulas: '列出本題型核心公式並檢查單位一致性。',
-        hint3Sop: '依標準步驟列出平衡、變形相容或規範檢核式。',
-        hint4Trap: '檢查正負號、單位換算與規範折減係數。',
-        status: 'untested',
-        lastMode: null,
-        lastPracticed: null,
-        questionImage: cropBoxToDataUrl(box),
-        updatedAt: now
-      }));
-
+      const { attachments, newExamples } = await cropBoxesSafely(pdfDoc, validBoxes);
       onBatchImport(attachments, newExamples);
       setBoxes([]);
       setSelectedBoxId(null);
@@ -1215,6 +1330,15 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                   {' ／ '}
                   <span className="font-semibold text-[var(--fg)]">尚缺圖 {missingCount} 題</span>
                 </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoSaveOnBatch}
+                    onChange={(e) => setAutoSaveOnBatch(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-emerald-600"
+                  />
+                  <span>💾 批次掃描邊掃邊自動存入已配對題（防閃退・可續掃）</span>
+                </label>
                 <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer select-none">
                   <input
                     type="checkbox"
