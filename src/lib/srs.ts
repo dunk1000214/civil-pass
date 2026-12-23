@@ -192,7 +192,10 @@ export function mergeWorkbenchStates(
       cardMap.set(existingId, {
         ...newer,
         id: existingId,
-        reps: Math.max(newer.reps || 0, older.reps || 0)
+        reps: Math.max(newer.reps || 0, older.reps || 0),
+        imageData: newer.imageData !== undefined ? newer.imageData : older.imageData,
+        visualExplain:
+          newer.visualExplain !== undefined ? newer.visualExplain : older.visualExplain
       });
       return;
     }

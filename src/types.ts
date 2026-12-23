@@ -36,6 +36,7 @@ export interface StudyCard {
   obsidianRef?: string;
   errorTags?: string[];
   imageData?: string;
+  visualExplain?: string; // AI plain-language visual analogy + failure cause-effect chain
   dueDate: string; // YYYY-MM-DD
   interval: number;
   ease: number;

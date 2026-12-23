@@ -3,15 +3,23 @@ import {
   CheckSquare,
   Download,
   HelpCircle,
+  Image as ImageIcon,
   ImagePlus,
+  Lightbulb,
+  Loader2,
+  PlayCircle,
   Plus,
+  RefreshCw,
   Search,
   Square,
   Trash2,
-  X
+  X,
+  ZoomIn
 } from 'lucide-react';
 import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/subjects';
+import { buildVisualSearchUrls, explainCardVisually } from '../lib/aiExplain';
 import { todayISO } from '../lib/date';
+import { compressImageFile } from '../lib/imageStitch';
 import { downloadMarkdownFile, exportCardsToObsidianMd } from '../lib/obsidian';
 import { previewNextInterval } from '../lib/srs';
 import { CardType, StudyCard, SubjectId, WorkbenchState } from '../types';
@@ -24,11 +32,16 @@ interface ReviewViewProps {
   onClearBanner: () => void;
   onRateCard: (cardId: string, quality: 1 | 2 | 3 | 4) => void;
   onAddManualCard: (card: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>) => void;
+  onUpdateCardVisual: (
+    cardId: string,
+    patch: { imageData?: string | null; visualExplain?: string | null }
+  ) => void;
   onChangeCardsSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onDeleteCard: (cardId: string) => void;
   onDeleteCardsBatch: (ids: string[]) => void;
   onSyncStarterPack: () => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCb?: () => void) => void;
+  onOpenSettings: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -39,11 +52,13 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   onClearBanner,
   onRateCard,
   onAddManualCard,
+  onUpdateCardVisual,
   onChangeCardsSubject,
   onDeleteCard,
   onDeleteCardsBatch,
   onSyncStarterPack,
   onOpenStopLoss,
+  onOpenSettings,
   onNotify
 }) => {
   const [subView, setSubView] = useState<'study' | 'browse'>('study');
@@ -53,6 +68,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentCardId, setCurrentCardId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState<boolean>(false);
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string>('');
+  const [zoomImg, setZoomImg] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchTargetSubject, setBatchTargetSubject] = useState<SubjectId>('struct_design');
@@ -100,6 +118,10 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const currentCard = studyDeck.find((c) => c.id === currentCardId) || studyDeck[0] || null;
 
   useEffect(() => {
+    setAiError('');
+  }, [currentCard?.id]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || subView !== 'study' || flipped || showAddModal || !currentCard) {
         return;
@@ -114,23 +136,65 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [subView, flipped, showAddModal, currentCard]);
 
-  const handleImageUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 900;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        setDraftImage(canvas.toDataURL('image/jpeg', 0.72));
-      };
-      img.src = String(ev.target?.result || '');
+  // Allow Ctrl+V pasting a field photo / schematic diagram right onto the current study card!
+  useEffect(() => {
+    if (subView !== 'study' || showAddModal || !currentCard) return;
+    const onPaste = async (e: ClipboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toUpperCase();
+      if (['INPUT', 'TEXTAREA'].includes(tag)) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            const img = await compressImageFile(file, 960);
+            onUpdateCardVisual(currentCard.id, { imageData: img });
+            break;
+          }
+        }
+      }
     };
-    reader.readAsDataURL(file);
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [subView, showAddModal, currentCard, onUpdateCardVisual]);
+
+  const handleAttachCardImage = async (file: File, cardId: string) => {
+    try {
+      const img = await compressImageFile(file, 960);
+      onUpdateCardVisual(cardId, { imageData: img });
+    } catch {
+      onNotify('圖片處理失敗，請重新選擇');
+    }
+  };
+
+  const handleGenerateVisualExplain = async (card: StudyCard) => {
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const text = await explainCardVisually(state.settings, card);
+      onUpdateCardVisual(card.id, { visualExplain: text });
+      setFlipped(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI 產生失敗';
+      if (msg === 'NO_API_KEY') {
+        setAiError('尚未設定免費 AI Key（Gemini 或 Groq）— 請點右邊前往設定貼上即可秒用！');
+      } else {
+        setAiError(msg);
+      }
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleImageUpload = async (file: File) => {
+    try {
+      const img = await compressImageFile(file, 900);
+      setDraftImage(img);
+    } catch {
+      onNotify('圖片讀取失敗');
+    }
   };
 
   const handleSaveManual = () => {
@@ -341,12 +405,116 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               <RichContent content={currentCard.front} className="text-base sm:text-lg" />
 
               {currentCard.imageData && (
-                <img
-                  src={currentCard.imageData}
-                  alt="GoodNotes 截圖"
-                  className="max-h-72 rounded-xl border border-[var(--border)] object-contain"
-                />
+                <div className="space-y-1.5">
+                  <div
+                    onClick={() => setZoomImg(currentCard.imageData!)}
+                    className="relative inline-block max-w-full rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
+                    title="點擊放大檢視示意圖"
+                  >
+                    <img
+                      src={currentCard.imageData}
+                      alt="現場示意圖"
+                      className="max-h-72 object-contain"
+                    />
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/65 text-white text-[11px] font-semibold">
+                      <ZoomIn className="w-3 h-3" /> 放大
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                    <span>✓ 已附記憶示意圖（已自動同步雲端）</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('確定移除這張卡片的示意圖嗎？')) {
+                          onUpdateCardVisual(currentCard.id, { imageData: null });
+                        }
+                      }}
+                      className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <X className="w-3.5 h-3.5 shrink-0" /> 移除圖
+                    </button>
+                  </div>
+                </div>
               )}
+
+              {/* Visual Memory Aid Bar: Field Photos + 3D Animation + AI Plain-Language Guide + Attach Image */}
+              {(() => {
+                const { keyword, googleImagesUrl, youtubeUrl } = buildVisualSearchUrls(currentCard);
+                return (
+                  <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={googleImagesUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--fg)]"
+                        title={`Google 圖片搜尋「${keyword}」現場照與剖面圖`}
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-sky-500" /> 看現場圖
+                      </a>
+                      <a
+                        href={youtubeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-rose-500 text-xs font-semibold text-[var(--fg)]"
+                        title={`YouTube 搜尋「${keyword}」3D 施工動畫`}
+                      >
+                        <PlayCircle className="w-3.5 h-3.5 text-rose-500" /> 看 3D 動畫
+                      </a>
+                      <button
+                        type="button"
+                        disabled={aiLoading}
+                        onClick={() => handleGenerateVisualExplain(currentCard)}
+                        className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/40 hover:border-amber-500 text-xs font-semibold text-amber-700 dark:text-amber-300 disabled:opacity-50 cursor-pointer"
+                        title="用生活白話＋工地災難因果幫你建立畫面感，不再死背文字"
+                      >
+                        {aiLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Lightbulb className="w-3.5 h-3.5" />
+                        )}
+                        {aiLoading
+                          ? 'AI 圖解生成中...'
+                          : currentCard.visualExplain
+                            ? '重寫 AI 白話圖解'
+                            : '看不懂？AI 白話圖解'}
+                      </button>
+                      <label
+                        className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--fg)] cursor-pointer"
+                        title="存下看到的現場示意圖貼進這張卡（電腦可直接 Ctrl+V）"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 text-emerald-600" />
+                        {currentCard.imageData ? '換示意圖' : '貼示意圖'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAttachCardImage(f, currentCard.id);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {aiError && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--error)]/40 text-xs text-[var(--error)]">
+                        <span>{aiError}</span>
+                        {aiError.includes('Key') && (
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className="px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] font-semibold cursor-pointer shrink-0"
+                          >
+                            前往設定 Key
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {currentCard.errorTags && currentCard.errorTags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -374,6 +542,35 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
             ) : (
               <div className="card-reveal px-5 sm:px-7 py-5 bg-[var(--surface)] border-t border-[var(--border)] space-y-5">
                 <RichContent content={currentCard.back} className="text-base" />
+
+                {/* Saved AI Plain-Language Visual Explanation */}
+                {currentCard.visualExplain && (
+                  <div className="p-4 rounded-2xl bg-amber-500/8 border border-amber-500/30 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                        <Lightbulb className="w-4 h-4" /> AI 白話畫面 ＋ 災難因果記憶法（已自動存卡）
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => handleGenerateVisualExplain(currentCard)}
+                          className="inline-flex items-center gap-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--primary)] cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" /> 重寫
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateCardVisual(currentCard.id, { visualExplain: null })}
+                          className="text-[11px] text-[var(--error)] hover:underline cursor-pointer"
+                        >
+                          清除
+                        </button>
+                      </div>
+                    </div>
+                    <RichContent content={currentCard.visualExplain} className="text-sm sm:text-base" />
+                  </div>
+                )}
 
                 <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
                   <div className="text-xs text-[var(--muted)]">評估回想程度（自動排程下次複習）：</div>
@@ -787,6 +984,29 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {zoomImg && (
+        <div
+          onClick={() => setZoomImg(null)}
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomImg(null)}
+            className="absolute top-4 right-4 p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            aria-label="關閉放大"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={zoomImg}
+            alt="示意圖放大檢視"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[85vh] object-contain rounded-xl bg-white shadow-2xl"
+          />
+          <div className="mt-2 text-xs text-white/75">點擊空白處關閉</div>
         </div>
       )}
     </div>

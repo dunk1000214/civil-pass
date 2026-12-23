@@ -602,6 +602,36 @@ export default function App() {
     showNotice(note ? '已儲存個人防呆備忘並同步！' : '已清除個人備忘');
   };
 
+  const handleUpdateCardVisual = (
+    cardId: string,
+    patch: { imageData?: string | null; visualExplain?: string | null }
+  ) => {
+    const now = new Date().toISOString();
+    updateState((prev) => ({
+      ...prev,
+      cards: prev.cards.map((c) => {
+        if (c.id !== cardId) return c;
+        return {
+          ...c,
+          imageData:
+            patch.imageData === undefined ? c.imageData : patch.imageData || undefined,
+          visualExplain:
+            patch.visualExplain === undefined
+              ? c.visualExplain
+              : patch.visualExplain || undefined,
+          updatedAt: now
+        };
+      })
+    }));
+    if (patch.imageData !== undefined) {
+      showNotice(patch.imageData ? '已貼上現場示意圖並同步雲端！' : '已移除卡片示意圖');
+    } else if (patch.visualExplain !== undefined) {
+      showNotice(
+        patch.visualExplain ? '💡 AI 白話圖解已自動存進這張卡片並同步！' : '已清除 AI 白話圖解'
+      );
+    }
+  };
+
   const handleSaveAiConfig = (patch: {
     aiVisionProvider?: AiVisionProvider;
     geminiApiKey?: string;
@@ -992,6 +1022,7 @@ export default function App() {
             }}
             onRateCard={handleRateCard}
             onAddManualCard={handleAddManualCard}
+            onUpdateCardVisual={handleUpdateCardVisual}
             onChangeCardsSubject={handleChangeCardsSubject}
             onDeleteCard={handleDeleteCard}
             onDeleteCardsBatch={handleDeleteCardsBatch}
@@ -999,6 +1030,7 @@ export default function App() {
             onOpenStopLoss={(subjectId, source, afterCb) =>
               setStopLossModal({ open: true, subjectId, source, afterCb })
             }
+            onOpenSettings={() => setShowSettings(true)}
             onNotify={showNotice}
           />
         )}

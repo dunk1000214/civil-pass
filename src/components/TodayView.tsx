@@ -13,6 +13,7 @@ import {
   Zap
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
+import { buildVisualSearchUrls } from '../lib/aiExplain';
 import { addDaysISO, todayISO } from '../lib/date';
 import {
   computeStreakWithFreezes,
@@ -232,6 +233,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
           >
             <RichContent content={warmupCard.front} className="text-sm sm:text-base font-medium" />
 
+            {warmupCard.imageData && (
+              <img
+                src={warmupCard.imageData}
+                alt="現場示意圖"
+                className="max-h-48 rounded-xl border border-[var(--border)] bg-white object-contain"
+              />
+            )}
+
             {!warmupFlipped ? (
               <button
                 type="button"
@@ -243,6 +252,40 @@ export const TodayView: React.FC<TodayViewProps> = ({
             ) : (
               <div className="card-reveal pt-3 border-t border-[var(--border)] space-y-3">
                 <RichContent content={warmupCard.back} className="text-sm sm:text-base" />
+
+                {warmupCard.visualExplain && (
+                  <div className="p-3 rounded-xl bg-amber-500/8 border border-amber-500/30 space-y-1">
+                    <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                      💡 AI 白話畫面 ＋ 災難因果記憶法
+                    </div>
+                    <RichContent content={warmupCard.visualExplain} className="text-xs sm:text-sm" />
+                  </div>
+                )}
+
+                {(() => {
+                  const { googleImagesUrl, youtubeUrl } = buildVisualSearchUrls(warmupCard);
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <a
+                        href={googleImagesUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-semibold"
+                      >
+                        🖼️ 看現場圖
+                      </a>
+                      <a
+                        href={youtubeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-rose-500 font-semibold"
+                      >
+                        🎬 看 3D 動畫
+                      </a>
+                    </div>
+                  );
+                })()}
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
