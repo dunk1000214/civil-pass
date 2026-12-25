@@ -256,7 +256,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 {warmupCard.visualExplain && (
                   <div className="p-3 rounded-xl bg-amber-500/8 border border-amber-500/30 space-y-1">
                     <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                      💡 AI 白話畫面 ＋ 災難因果記憶法
+                      💡 AI 白話畫面 ＋ 考場申論寫法
                     </div>
                     <RichContent content={warmupCard.visualExplain} className="text-xs sm:text-sm" />
                   </div>

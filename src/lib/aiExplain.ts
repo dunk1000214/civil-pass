@@ -10,7 +10,6 @@ export function extractCardSearchTerm(card: StudyCard): string {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // Prefer a bold heading line (e.g. **考點一：連續壁施工與穩定液**) or first substantive line
   const boldLine = lines.find((l) => /\*\*[^*]+\*\*/.test(l));
   let raw = '';
   if (boldLine) {
@@ -19,9 +18,7 @@ export function extractCardSearchTerm(card: StudyCard): string {
   }
   if (!raw) {
     raw =
-      lines.find(
-        (l) => !/^【[^】]+】$/.test(l) && !/^[📐⚠️⚡💡]/.test(l)
-      ) ||
+      lines.find((l) => !/^【[^】]+】$/.test(l) && !/^[📐⚠️⚡💡]/.test(l)) ||
       lines[0] ||
       card.sourceRef ||
       '';
@@ -36,7 +33,6 @@ export function extractCardSearchTerm(card: StudyCard): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Keep concise search term (max ~24 chars)
   return cleaned.slice(0, 26).trim() || getSubjectById(card.subjectId).name;
 }
 
@@ -85,8 +81,8 @@ function pickAvailableProvider(
 }
 
 /**
- * Generates a vivid plain-language visual explanation + disaster cause-effect chain
- * for unfamiliar civil engineering terms, construction methods, geology, or surveying concepts.
+ * Generates a complete, item-by-item visual analogy, disaster cause-effect chain,
+ * exam-room essay writing skeleton + scoring keywords, and memory mnemonic.
  */
 export async function explainCardVisually(
   settings: UserSettings,
@@ -98,8 +94,8 @@ export async function explainCardVisually(
   }
 
   const subName = getSubjectById(card.subjectId).name;
-  const prompt = `你是台灣最會教「沒跑過工地的上班族考生」考上土木技師的現場工程師老師。
-考生對下面這張《${subName}》閃卡的工法或專有名詞「完全沒看過實物，覺得像在死背無意義文字」。
+  const prompt = `你是台灣專教「沒跑過工地的上班族考生」考取土木技師的王牌申論老師。
+考生對以下《${subName}》閃卡感到像在死背純文字，不知道現場長怎樣，也不知道考場上要怎麼用文字寫出高分。
 
 【卡片題目】
 ${card.front}
@@ -107,50 +103,83 @@ ${card.front}
 【卡片標準答案】
 ${card.back}
 
-請用繁體中文、極度白話有畫面感的方式，嚴格照以下 4 段簡短輸出（總字數 280 字以內，考場好記）：
+請嚴格遵守以下要求（使用繁體中文，務必**完整回答題目中的每一個項目**，例如題目提到 4 種工法就必須 4 種逐一對應講完，絕對不可漏項或中途截斷）：
 
-**👀 它長什麼樣子？（生活白話比喻）**
-用 2 句話形容它在工地現場或大自然實際長怎樣、像生活裡的什麼東西。
+**👀 現場畫面白話比喻（逐項對應）**
+針對題目與答案中的每一個工法／名詞，逐項用 1～2 句生活白話形容「它在工地長什麼樣子、在做什麼動作」（例如像插吸管擠海綿、像高壓水槍沖泥巴配水泥、像巨型打蛋器原地攪拌等）。
 
-**💥 不照做會出什麼工地災難？（因果反推）**
-條列 2～3 個「沒做到某步驟 → 現場馬上出什麼事（崩塌／斷樁／爆管／測歪）」，讓考生用常識就能推出步驟，不用死背。
+**💥 不照做會出什麼災難？（因果反推）**
+用「若沒做到 X → 現場就會發生 Y 災難」的常識因果，幫考生用邏輯推出步驟與適用條件。
 
-**📐 簡易流程／剖面示意圖**
-用簡短文字箭頭（如 \`步驟A → 步驟B → 步驟C\`）或 3～5 行超簡潔文字圖示畫出空間結構或順序。
+**✍️ 考場申論怎麼寫？（必寫得分關鍵字 ＋ 答題骨架）**
+1. 列出閱卷老師最愛看的 **3～6 個必寫得分關鍵字**（用粗體標出）。
+2. 示範考場上看到這題時，如何用 **3 句內精簡條列** 把畫面轉成專業申論文字（讓考生忘記原句也能照骨架拿高分）。
 
-**🧠 一句話考場秒記**
-提煉一句最順口的白話記憶鉤子。`;
+**🧠 考場秒記口訣**
+把本題所有重點串成一句好唸、不混亂的記憶口訣。`;
 
   if (picked.provider === 'gemini') {
-    const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
+    const models = [
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-flash-latest',
+      'gemini-2.0-flash'
+    ];
     let lastErr = 'Gemini 回應失敗';
+
     for (const model of models) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(picked.apiKey)}`;
-      const genConfig: Record<string, unknown> = { temperature: 0.4, maxOutputTokens: 700 };
-      if (/2\.5/.test(model)) genConfig.thinkingConfig = { thinkingBudget: 0 };
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: genConfig
-        })
-      });
-      if (res.status === 404 || res.status === 429) {
-        lastErr = res.status === 429 ? 'Gemini 免費額度達上限，可改用 Groq Key' : `模型 ${model} 不可用`;
-        continue;
-      }
-      if (!res.ok) {
-        lastErr = `Gemini API 錯誤 (${res.status})`;
-        continue;
-      }
-      const data = await res.json();
-      const text: string =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p: { text?: string }) => p.text || '')
+
+      // Try disabling thinking first so thinking tokens NEVER eat output tokens;
+      // if a model rejects thinkingConfig, retry with large maxOutputTokens (4096).
+      const attempts: Record<string, unknown>[] = [
+        { temperature: 0.35, maxOutputTokens: 2500, thinkingConfig: { thinkingBudget: 0 } },
+        { temperature: 0.35, maxOutputTokens: 4096 }
+      ];
+
+      for (const genConfig of attempts) {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: genConfig
+          })
+        });
+
+        if (res.status === 404) {
+          lastErr = `模型 ${model} 不可用`;
+          break; // try next model
+        }
+        if (res.status === 429) {
+          lastErr = 'Gemini 免費額度達上限，建議改切 Groq Key（1,000 次/天）';
+          break; // try next model
+        }
+        if (res.status === 400) {
+          // Probably thinkingConfig unsupported on this model — try the 2nd attempt without it
+          continue;
+        }
+        if (!res.ok) {
+          lastErr = `Gemini API 錯誤 (${res.status})`;
+          break;
+        }
+
+        const data = await res.json();
+        const candidate = data?.candidates?.[0];
+        const parts = candidate?.content?.parts || [];
+        // Ignore thought parts if any, join only visible text parts
+        const text: string = parts
+          .filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+          .map((p: { text?: string }) => p.text || '')
           .join('')
-          .trim() || '';
-      if (text) return text;
+          .trim();
+
+        // Guard against truncated stub responses (e.g. < 80 chars)
+        if (text.length >= 80) {
+          return text;
+        }
+        lastErr = 'AI 回應過短，已自動嘗試備用模型';
+      }
     }
     throw new Error(lastErr);
   }
@@ -160,8 +189,16 @@ ${card.back}
     ? 'https://api.groq.com/openai/v1/chat/completions'
     : 'https://openrouter.ai/api/v1/chat/completions';
   const models = isGroq
-    ? ['llama-3.3-70b-versatile', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant']
-    : ['qwen/qwen2.5-72b-instruct:free', 'meta-llama/llama-3.3-70b-instruct:free', 'google/gemini-2.0-flash-exp:free'];
+    ? [
+        'llama-3.3-70b-versatile',
+        'meta-llama/llama-4-scout-17b-16e-instruct',
+        'llama-3.1-8b-instant'
+      ]
+    : [
+        'qwen/qwen2.5-72b-instruct:free',
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'google/gemini-2.0-flash-exp:free'
+      ];
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -180,8 +217,8 @@ ${card.back}
       headers,
       body: JSON.stringify({
         model,
-        temperature: 0.4,
-        max_tokens: 700,
+        temperature: 0.35,
+        max_tokens: 2500,
         messages: [{ role: 'user', content: prompt }]
       })
     });
@@ -191,7 +228,7 @@ ${card.back}
     }
     const data = await res.json();
     const text = (data?.choices?.[0]?.message?.content || '').trim();
-    if (text) return text;
+    if (text.length >= 80) return text;
   }
   throw new Error(lastErr);
 }

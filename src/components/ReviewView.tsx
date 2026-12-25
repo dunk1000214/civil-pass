@@ -548,7 +548,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   <div className="p-4 rounded-2xl bg-amber-500/8 border border-amber-500/30 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                        <Lightbulb className="w-4 h-4" /> AI 白話畫面 ＋ 災難因果記憶法（已自動存卡）
+                        <Lightbulb className="w-4 h-4" /> AI 白話畫面 ＋ 考場申論寫法（已自動存卡）
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
