@@ -17,7 +17,7 @@ import {
   ZoomIn
 } from 'lucide-react';
 import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/subjects';
-import { buildVisualSearchUrls, explainCardVisually } from '../lib/aiExplain';
+import { buildVisualSearchUrls } from '../lib/aiExplain';
 import { todayISO } from '../lib/date';
 import { compressImageFile } from '../lib/imageStitch';
 import { downloadMarkdownFile, exportCardsToObsidianMd } from '../lib/obsidian';
@@ -36,6 +36,9 @@ interface ReviewViewProps {
     cardId: string,
     patch: { imageData?: string | null; visualExplain?: string | null }
   ) => void;
+  aiExplainPending: Record<string, string>;
+  aiExplainErrors: Record<string, string>;
+  onRequestVisualExplain: (card: StudyCard) => void;
   onChangeCardsSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onDeleteCard: (cardId: string) => void;
   onDeleteCardsBatch: (ids: string[]) => void;
@@ -53,6 +56,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   onRateCard,
   onAddManualCard,
   onUpdateCardVisual,
+  aiExplainPending,
+  aiExplainErrors,
+  onRequestVisualExplain,
   onChangeCardsSubject,
   onDeleteCard,
   onDeleteCardsBatch,
@@ -68,8 +74,6 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentCardId, setCurrentCardId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState<boolean>(false);
-  const [aiLoading, setAiLoading] = useState<boolean>(false);
-  const [aiError, setAiError] = useState<string>('');
   const [zoomImg, setZoomImg] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -116,10 +120,8 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   });
 
   const currentCard = studyDeck.find((c) => c.id === currentCardId) || studyDeck[0] || null;
-
-  useEffect(() => {
-    setAiError('');
-  }, [currentCard?.id]);
+  const aiLoading = currentCard ? Boolean(aiExplainPending[currentCard.id]) : false;
+  const aiError = currentCard ? aiExplainErrors[currentCard.id] || '' : '';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,23 +171,8 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     }
   };
 
-  const handleGenerateVisualExplain = async (card: StudyCard) => {
-    setAiLoading(true);
-    setAiError('');
-    try {
-      const text = await explainCardVisually(state.settings, card);
-      onUpdateCardVisual(card.id, { visualExplain: text });
-      setFlipped(true);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'AI 產生失敗';
-      if (msg === 'NO_API_KEY') {
-        setAiError('尚未設定免費 AI Key（Gemini 或 Groq）— 請點右邊前往設定貼上即可秒用！');
-      } else {
-        setAiError(msg);
-      }
-    } finally {
-      setAiLoading(false);
-    }
+  const handleGenerateVisualExplain = (card: StudyCard) => {
+    onRequestVisualExplain(card);
   };
 
   const handleImageUpload = async (file: File) => {
@@ -474,7 +461,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                           <Lightbulb className="w-3.5 h-3.5" />
                         )}
                         {aiLoading
-                          ? 'AI 圖解生成中...'
+                          ? '背景生成中（可先看下一張）...'
                           : currentCard.visualExplain
                             ? '重寫 AI 白話圖解'
                             : '看不懂？AI 白話圖解'}
@@ -501,13 +488,16 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                     {aiError && (
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--error)]/40 text-xs text-[var(--error)]">
                         <span>{aiError}</span>
-                        {aiError.includes('Key') && (
+                        {(aiError.includes('Key') ||
+                          aiError.includes('Groq') ||
+                          aiError.includes('上限') ||
+                          aiError.includes('逾時')) && (
                           <button
                             type="button"
                             onClick={onOpenSettings}
                             className="px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] font-semibold cursor-pointer shrink-0"
                           >
-                            前往設定 Key
+                            前往設定 / 切換 Groq
                           </button>
                         )}
                       </div>

@@ -8,6 +8,7 @@ import {
   Crosshair,
   Flame,
   Layers,
+  Loader2,
   Settings,
   Sparkles
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import { StopLossModal } from './components/StopLossModal';
 import { SubjectsView } from './components/SubjectsView';
 import { TodayView } from './components/TodayView';
 import { getSubjectById, SUBJECTS } from './data/subjects';
+import { explainCardVisually, extractCardSearchTerm } from './lib/aiExplain';
 import { addDaysISO, daysUntil, todayISO } from './lib/date';
 import {
   autoApplyStreakFreeze,
@@ -86,6 +88,10 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
   const suppressNextPushRef = useRef<boolean>(false);
+
+  const [aiExplainPending, setAiExplainPending] = useState<Record<string, string>>({});
+  const [aiExplainErrors, setAiExplainErrors] = useState<Record<string, string>>({});
+  const pendingExplainRef = useRef<Set<string>>(new Set());
 
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
@@ -632,6 +638,52 @@ export default function App() {
     }
   };
 
+  const handleRequestVisualExplain = useCallback(
+    async (card: StudyCard) => {
+      if (pendingExplainRef.current.has(card.id)) return;
+      pendingExplainRef.current.add(card.id);
+      const shortTitle = extractCardSearchTerm(card).slice(0, 14) || '這張卡片';
+
+      setAiExplainPending((prev) => ({ ...prev, [card.id]: shortTitle }));
+      setAiExplainErrors((prev) => {
+        if (!prev[card.id]) return prev;
+        const next = { ...prev };
+        delete next[card.id];
+        return next;
+      });
+
+      showNotice(`⏳ 背景生成「${shortTitle}」AI 圖解中…可先看下一張或切分頁，完成會自動存卡！`);
+
+      try {
+        const text = await explainCardVisually(state.settings, card);
+        const now = new Date().toISOString();
+        updateState((prev) => ({
+          ...prev,
+          cards: prev.cards.map((c) =>
+            c.id === card.id ? { ...c, visualExplain: text, updatedAt: now } : c
+          )
+        }));
+        showNotice(`💡 「${shortTitle}」AI 白話圖解已完成並自動存卡！`);
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : 'AI 產生失敗';
+        const displayMsg =
+          rawMsg === 'NO_API_KEY'
+            ? '尚未設定免費 AI Key（Gemini 或 Groq）— 請點右邊前往設定貼上即可秒用！'
+            : rawMsg;
+        setAiExplainErrors((prev) => ({ ...prev, [card.id]: displayMsg }));
+        showNotice(`⚠️ 「${shortTitle}」AI 圖解未完成：${displayMsg}`);
+      } finally {
+        pendingExplainRef.current.delete(card.id);
+        setAiExplainPending((prev) => {
+          const next = { ...prev };
+          delete next[card.id];
+          return next;
+        });
+      }
+    },
+    [state.settings, updateState, showNotice]
+  );
+
   const handleSaveAiConfig = (patch: {
     aiVisionProvider?: AiVisionProvider;
     geminiApiKey?: string;
@@ -1023,6 +1075,9 @@ export default function App() {
             onRateCard={handleRateCard}
             onAddManualCard={handleAddManualCard}
             onUpdateCardVisual={handleUpdateCardVisual}
+            aiExplainPending={aiExplainPending}
+            aiExplainErrors={aiExplainErrors}
+            onRequestVisualExplain={handleRequestVisualExplain}
             onChangeCardsSubject={handleChangeCardsSubject}
             onDeleteCard={handleDeleteCard}
             onDeleteCardsBatch={handleDeleteCardsBatch}
@@ -1117,6 +1172,16 @@ export default function App() {
 
       {/* Confetti & Achievement Celebration Overlay */}
       <CelebrationOverlay event={celebration} onDone={() => setCelebration(null)} />
+
+      {/* Floating Background AI Status Pill (non-blocking while browsing other cards/tabs) */}
+      {Object.keys(aiExplainPending).length > 0 && (
+        <div className="fixed bottom-20 md:bottom-5 left-4 z-40 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-amber-500 text-white text-xs font-bold shadow-lg max-w-[calc(100vw-2rem)]">
+          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+          <span className="truncate">
+            背景生成 AI 圖解中（{Object.keys(aiExplainPending).length} 張）· 可自由翻卡切頁
+          </span>
+        </div>
+      )}
 
       {/* Toast (positioned above bottom tab bar on mobile) */}
       {toast && (
