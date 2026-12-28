@@ -321,29 +321,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-[var(--muted)]">首頁養成夥伴風格</span>
+              <span className="text-[var(--muted)]">數碼夥伴進化路線</span>
               <div className="inline-flex rounded-xl bg-[var(--surface)] border border-[var(--border)] p-0.5">
                 <button
                   type="button"
-                  onClick={() => setCompanionStyle('monster')}
+                  onClick={() => setCompanionStyle('wolf')}
                   className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                    companionStyle === 'monster'
+                    companionStyle !== 'knight'
                       ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
                       : 'text-[var(--muted)]'
                   }`}
                 >
-                  🦖 守護獸
+                  🐺 蒼狼戰系
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCompanionStyle('building')}
+                  onClick={() => setCompanionStyle('knight')}
                   className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                    companionStyle === 'building'
+                    companionStyle === 'knight'
                       ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
                       : 'text-[var(--muted)]'
                   }`}
                 >
-                  🏗️ 蓋建築
+                  🛡️ 皇家聖騎
                 </button>
               </div>
             </div>

@@ -204,9 +204,9 @@ export async function sendTestPushNotification(
       body: JSON.stringify({
         subscription: sub.toJSON(),
         title:
-          style === 'building'
-            ? '🏗️ 技師破關・工地推播連線成功！'
-            : '🦖 技師破關・守護獸推播連線成功！',
+          style === 'knight'
+            ? '🛡️ 技師破關・皇家聖騎推播連線成功！'
+            : '🐺 技師破關・蒼狼戰系推播連線成功！',
         message: '以後完全不弄亂行事曆！每天時間到若你還沒打卡，小夥伴才會輕輕提醒你刷 1 題！'
       })
     });

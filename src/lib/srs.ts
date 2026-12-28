@@ -49,7 +49,7 @@ export function createInitialState(): WorkbenchState {
       weekdayStudyHours: 1,
       weekendStudyHours: 1,
       studyBufferPct: 20,
-      companionStyle: 'monster',
+      companionStyle: 'wolf',
       pushReminderTimes: ['12:30', '21:30'],
       pushSmartMute: true,
       obsidianVault: '',

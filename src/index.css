@@ -182,47 +182,113 @@ select:focus {
   border-color: var(--primary);
 }
 
-@keyframes companionFloat {
+@keyframes digimonBreath {
   0%, 100% {
-    transform: translateY(0px);
+    transform: translateY(0px) scaleY(1) scaleX(1);
   }
-  50% {
-    transform: translateY(-4px);
+  45% {
+    transform: translateY(-4px) scaleY(1.035) scaleX(0.985);
+  }
+  55% {
+    transform: translateY(-4px) scaleY(1.035) scaleX(0.985);
   }
 }
 
-@keyframes companionShiver {
+@keyframes digimonHungry {
   0%, 100% {
-    transform: translateX(0px);
+    transform: translate(0px, 0px);
+    filter: saturate(0.75) brightness(0.92);
   }
   25% {
-    transform: translateX(-1.5px);
+    transform: translate(-1.5px, 1px);
+    filter: saturate(0.7) brightness(0.88);
   }
   75% {
-    transform: translateX(1.5px);
+    transform: translate(1.5px, 1px);
+    filter: saturate(0.7) brightness(0.88);
   }
 }
 
-@keyframes companionPulseGlow {
-  0%, 100% {
-    opacity: 0.75;
-    transform: scale(1);
+@keyframes digimonAttack {
+  0% {
+    transform: translate(0px, 0px) scale(1);
+    filter: brightness(1);
   }
-  50% {
+  25% {
+    transform: translate(-4px, 2px) scale(0.95);
+    filter: brightness(1.15);
+  }
+  55% {
+    transform: translate(6px, -7px) scale(1.1);
+    filter: brightness(1.45) drop-shadow(0 0 12px rgba(56, 189, 248, 0.9));
+  }
+  100% {
+    transform: translate(0px, 0px) scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes digimonSlash {
+  0% {
+    opacity: 0;
+    transform: translate(-30%, 30%) rotate(-32deg) scaleX(0.3);
+  }
+  35% {
     opacity: 1;
-    transform: scale(1.08);
+    transform: translate(0%, 0%) rotate(-32deg) scaleX(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(35%, -35%) rotate(-32deg) scaleX(0.6);
   }
 }
 
-.companion-float {
-  animation: companionFloat 2.6s ease-in-out infinite;
+@keyframes dataParticleRise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.7);
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-42px) scale(1.15);
+  }
 }
 
-.companion-shiver {
-  animation: companionShiver 1.8s ease-in-out infinite;
+.pixel-crisp {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
-.companion-sparkle {
-  animation: companionPulseGlow 1.9s ease-in-out infinite;
+.digimon-breath {
+  animation: digimonBreath 2.1s steps(8, end) infinite;
 }
+
+.digimon-hungry {
+  animation: digimonHungry 1.7s steps(4, end) infinite;
+}
+
+.digimon-attack {
+  animation: digimonAttack 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.digimon-slash {
+  animation: digimonSlash 0.48s ease-out forwards;
+}
+
+.data-particle {
+  animation: dataParticleRise 2.4s ease-out infinite;
+}
+
+.vpet-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 3px,
+    rgba(15, 23, 42, 0.16) 4px
+  );
+}
+
 

@@ -183,16 +183,16 @@ export default async function handler(req, res) {
       tw.todayISO
     );
     const reality = computeHoursPerSubject(userState, tw.todayISO);
-    const style = userState?.settings?.companionStyle || 'monster';
+    const style = userState?.settings?.companionStyle || 'wolf';
 
     const title =
-      style === 'building'
+      style === 'knight'
         ? streak > 0
-          ? `🚧 工地停工警報！連續施工 ${streak} 天別長草`
-          : '🏗️ 工地等你開工！今天還沒灌漿 1 題'
+          ? `🛡️ 皇家聖騎能量告急！連續 ${streak} 天火苗快滅了`
+          : '🛡️ 黃金數碼蛋訊號微弱！快刷 1 題注入能量'
         : streak > 0
-          ? `🥺 小土龍肚子餓了！連續 ${streak} 天火苗快熄了`
-          : '🥚 你的土木守護獸肚子餓了！快餵它 1 題';
+          ? `🐺 蒼狼戰系能量告急！連續 ${streak} 天火苗快滅了`
+          : '🐺 蒼藍數碼蛋訊號微弱！快刷 1 題注入能量';
 
     const body = `實戰每科只剩 ${reality.perSubject} 小時（共約 ${reality.netHours}h）！點開刷 30 秒熱身題，餵完就能安心放鬆。`;
 

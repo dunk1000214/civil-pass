@@ -1,6 +1,12 @@
 import { CompanionStyle, UserSettings } from '../types';
 import { todayISO } from './date';
 
+export type DigimonRoute = 'wolf' | 'knight';
+
+export function normalizeCompanionRoute(style?: CompanionStyle): DigimonRoute {
+  return style === 'knight' ? 'knight' : 'wolf';
+}
+
 export interface RealityCountdown {
   daysLeft: number;
   weeksLeft: number;
@@ -14,7 +20,7 @@ export interface RealityCountdown {
   activeSubjectCount: number;
   hoursPerSubject: number;
   targetHoursPerSubject: number;
-  sufficiencyPct: number; // hoursPerSubject / targetHoursPerSubject * 100
+  sufficiencyPct: number;
   skipCostMinsPerSubject: number;
   urgency: 'critical' | 'tight' | 'steady' | 'comfortable';
   wakeUpLine: string;
@@ -48,7 +54,7 @@ export function computeRealityCountdown(
   const netHours = Math.round(rawHours * (1 - bufferPct / 100));
   const subCount = Math.max(1, activeSubjectCount);
   const hoursPerSubject = Number((netHours / subCount).toFixed(1));
-  const targetHoursPerSubject = 90; // Typical focused hours needed per civil PE subject
+  const targetHoursPerSubject = 90;
   const sufficiencyPct = Math.min(100, Math.round((hoursPerSubject / targetHoursPerSubject) * 100));
   const skipCostMinsPerSubject = Math.max(1, Math.round((weekdayHours * 60) / subCount));
 
@@ -90,81 +96,107 @@ export function computeRealityCountdown(
 }
 
 export interface CompanionStageDef {
-  stage: number; // 0..6
+  stage: number; // 0..5
+  rankLabel: string; // 數碼蛋 / 幼年期 / 成長期 / 成熟期 / 完全體 / 究極體
   minXp: number;
-  monsterName: string;
-  monsterTag: string;
-  buildingName: string;
-  buildingTag: string;
+  wolfName: string;
+  wolfTag: string;
+  wolfSprite: string;
+  knightName: string;
+  knightTag: string;
+  knightSprite: string;
+  knightArtPending?: boolean;
 }
 
+/**
+ * Long-term Civil PE Digimon Evolution Curve:
+ * Designed to reward consistent months of daily study rather than maxing out in week 1.
+ */
 export const COMPANION_STAGES: CompanionStageDef[] = [
   {
     stage: 0,
+    rankLabel: '數碼蛋',
     minXp: 0,
-    monsterName: '混凝土神祕蛋',
-    monsterTag: '刷 2～3 題就破殼！',
-    buildingName: '工地整地放樣',
-    buildingTag: '打下第一支基準木樁'
+    wolfName: '蒼藍數碼蛋',
+    wolfTag: '穩定充能 150 XP 即可孵化！',
+    wolfSprite: '/companions/wolf_0.webp',
+    knightName: '黃金數碼蛋',
+    knightTag: '穩定充能 150 XP 即可孵化！',
+    knightSprite: '/companions/knight_0.webp'
   },
   {
     stage: 1,
-    minXp: 30,
-    monsterName: '破殼小土龍',
-    monsterTag: '剛出生的土木萌獸',
-    buildingName: '連續壁開挖中',
-    buildingTag: '穩定擋土、穩扎基本功'
+    rankLabel: '幼年期',
+    minXp: 150,
+    wolfName: '波波狼獸',
+    wolfTag: '剛孵化的數位蒼狼幼體',
+    wolfSprite: '/companions/wolf_1.webp',
+    knightName: '小龍蛋獸',
+    knightTag: '覺醒皇家紋章的幼龍',
+    knightSprite: '/companions/knight_0.webp',
+    knightArtPending: true
   },
   {
     stage: 2,
-    minXp: 100,
-    monsterName: '安全帽幼龍',
-    monsterTag: '戴起黃帽正式巡工地',
-    buildingName: '深基樁與基礎灌漿',
-    buildingTag: '地基打深、計算不搖晃'
+    rankLabel: '成長期',
+    minXp: 500,
+    wolfName: '小蒼狼獸',
+    wolfTag: '戴上光學耳翼，戰意覺醒',
+    wolfSprite: '/companions/wolf_2.webp',
+    knightName: '見習龍騎獸',
+    knightTag: '握緊第一把光能短槍',
+    knightSprite: '/companions/knight_5.webp',
+    knightArtPending: true
   },
   {
     stage: 3,
-    minXp: 240,
-    monsterName: '鋼筋暴龍',
-    monsterTag: '配筋與力學火力全開',
-    buildingName: '鋼筋柱梁起樓',
-    buildingTag: '主體骨架一節一節長高'
+    rankLabel: '成熟期',
+    minXp: 1200,
+    wolfName: '疾風狼獸',
+    wolfTag: '雷射護目鏡啟動・專斬計算盲點',
+    wolfSprite: '/companions/wolf_3.webp',
+    knightName: '鋼鎧龍戰士',
+    knightTag: '披上鋼結構輕甲的先鋒',
+    knightSprite: '/companions/knight_5.webp',
+    knightArtPending: true
   },
   {
     stage: 4,
-    minXp: 450,
-    monsterName: '預力飛龍',
-    monsterTag: '展翅飛越後段魔王章',
-    buildingName: '摩天高樓結構封頂',
-    buildingTag: '城市天際線正式成形'
+    rankLabel: '完全體',
+    minXp: 2500,
+    wolfName: '雷射蒼狼獸',
+    wolfTag: '光刃飛翼展開・全科高速掃蕩',
+    wolfSprite: '/companions/wolf_4.webp',
+    knightName: '蒼穹龍騎士',
+    knightTag: '展開鋼翼橫掃後段魔王章',
+    knightSprite: '/companions/knight_5.webp',
+    knightArtPending: true
   },
   {
     stage: 5,
-    minXp: 800,
-    monsterName: '大地泰坦龍',
-    monsterTag: '五科穩健制霸考場',
-    buildingName: '跨海斜張大橋',
-    buildingTag: '雙塔拉索橫跨全科實力'
-  },
-  {
-    stage: 6,
-    minXp: 1300,
-    monsterName: '黃金技師神龍',
-    monsterTag: '土木技師金榜守護神',
-    buildingName: '國家級土木奇蹟',
-    buildingTag: '101 高塔 × 跨海大橋滿級地標'
+    rankLabel: '究極體',
+    minXp: 4800,
+    wolfName: '鋼翼蒼狼王',
+    wolfTag: '雙管電漿砲 × 光翼・金榜制霸',
+    wolfSprite: '/companions/wolf_5.webp',
+    knightName: '皇家聖騎獸',
+    knightTag: '六角結構聖盾 × 能量長槍・金榜守護神',
+    knightSprite: '/companions/knight_5.webp'
   }
 ];
 
 export type CompanionMood = 'starving' | 'hungry' | 'happy' | 'thriving';
 
 export interface CompanionStatus {
-  style: CompanionStyle;
+  route: DigimonRoute;
   stage: number;
+  rankLabel: string;
   totalStages: number;
   name: string;
   tag: string;
+  spriteUrl: string;
+  artPending: boolean;
+  nextRankLabel: string | null;
   nextName: string | null;
   xp: number;
   xpToNext: number;
@@ -180,8 +212,9 @@ export function getCompanionStatus(
   todayCount: number,
   goal: number,
   freezes: number,
-  style: CompanionStyle
+  style?: CompanionStyle
 ): CompanionStatus {
+  const route = normalizeCompanionRoute(style);
   const safeXp = Math.max(0, Math.round(xp || 0));
   let idx = 0;
   for (let i = COMPANION_STAGES.length - 1; i >= 0; i--) {
@@ -206,55 +239,46 @@ export function getCompanionStatus(
   else mood = 'starving';
 
   const remain = Math.max(1, goal - todayCount);
-  const name = style === 'building' ? cur.buildingName : cur.monsterName;
-  const tag = style === 'building' ? cur.buildingTag : cur.monsterTag;
-  const nextName = next ? (style === 'building' ? next.buildingName : next.monsterName) : null;
+  const name = route === 'knight' ? cur.knightName : cur.wolfName;
+  const tag = route === 'knight' ? cur.knightTag : cur.wolfTag;
+  const spriteUrl = route === 'knight' ? cur.knightSprite : cur.wolfSprite;
+  const artPending = route === 'knight' && Boolean(cur.knightArtPending);
+  const nextName = next ? (route === 'knight' ? next.knightName : next.wolfName) : null;
+  const nextRankLabel = next ? next.rankLabel : null;
 
   let moodBadge = '';
   let speech = '';
 
-  if (style === 'monster') {
-    if (mood === 'starving') {
-      moodBadge = '🥺 肚子超餓';
-      speech =
-        idx === 0
-          ? '蛋殼在微微發抖…快刷下面 1 題 30 秒熱身題幫我保溫孵化吧！'
-          : '主人…肚子咕嚕叫了！只要先餵我 1 題就能重新點亮火苗喔 🥺';
-    } else if (mood === 'hungry') {
-      moodBadge = '😰 連勝告急';
-      speech =
-        freezes > 0
-          ? `連勝 ${streak} 天囉！今天還沒吃飼料，哄睡完先刷 1 題再滑手機好嗎？（還有 ${freezes} 護盾守護中）`
-          : `連勝 ${streak} 天快斷啦！今天只要餵我 1 題就能保住火苗，拜託別讓我餓肚子 💦`;
-    } else if (mood === 'happy') {
-      moodBadge = '😋 進食充電中';
-      speech = `好好吃！元氣恢復中，再餵 ${remain} 點今天就達成滿格、離「${nextName || '滿級'}」更近一步！`;
-    } else {
-      moodBadge = '✨ 元氣滿格';
-      speech = `今天吃超飽！已經完成 ${todayCount} 點、穩穩保住 ${streak} 天連勝，今晚可以安心放鬆囉 🎉`;
-    }
+  if (mood === 'starving') {
+    moodBadge = '⚡ 能量見底';
+    speech =
+      idx === 0
+        ? '數碼蛋訊號微弱…先刷下面 1 題 30 秒熱身題注入數位能量吧！'
+        : `${name}的數位能量快歸零了！只要先刷 1 題就能立刻重燃戰意！`;
+  } else if (mood === 'hungry') {
+    moodBadge = '⚠️ 連勝告急';
+    speech =
+      freezes > 0
+        ? `已連續同步 ${streak} 天！今天還沒充能，哄睡小孩後先刷 1 題再滑手機吧（尚有 ${freezes} 護盾防護）`
+        : `連續 ${streak} 天的進化數據快中斷啦！今晚刷 1 題保住火苗，絕不讓它歸零！`;
+  } else if (mood === 'happy') {
+    moodBadge = '🔋 充能加速中';
+    speech = `數位能量注入成功！再推進 ${remain} 點今天就達成滿格覺醒，朝「${nextRankLabel || '究極體'}」邁進！`;
   } else {
-    if (mood === 'starving') {
-      moodBadge = '🌿 停工長草中';
-      speech = '工地大門深鎖快長草啦！刷下面 1 題 30 秒熱身題，吊車立刻發動開工！';
-    } else if (mood === 'hungry') {
-      moodBadge = '⚠️ 工程待開工';
-      speech = `已連續施工 ${streak} 天！今天還沒進場灌漿，晚上先刷 1 題讓工地亮燈再休息吧！`;
-    } else if (mood === 'happy') {
-      moodBadge = '🏗️ 熱烈施工中';
-      speech = `吊車轟隆運轉中！再推進 ${remain} 點今日工程就達標，準備邁向「${nextName || '滿級地標'}」！`;
-    } else {
-      moodBadge = '🎉 今日超前完工';
-      speech = `今日工程圓滿封板（${todayCount} 點）！連續施工 ${streak} 天，晚上安心滑手機休息吧 ✨`;
-    }
+    moodBadge = '✨ 滿格覺醒';
+    speech = `今日戰力滿載（${todayCount} 點）！連續同步 ${streak} 天，今晚可以安心滑手機放鬆了 🎉`;
   }
 
   return {
-    style,
+    route,
     stage: cur.stage,
+    rankLabel: cur.rankLabel,
     totalStages: COMPANION_STAGES.length,
     name,
     tag,
+    spriteUrl,
+    artPending,
+    nextRankLabel,
     nextName,
     xp: safeXp,
     xpToNext,
@@ -263,4 +287,27 @@ export function getCompanionStatus(
     moodBadge,
     speech
   };
+}
+
+export function getTapBattleCry(route: DigimonRoute, stage: number, mood: CompanionMood): string {
+  if (stage === 0) {
+    return '💥 數碼蛋發出強烈共鳴！「喀喀…快刷題幫我孵化！」';
+  }
+  if (mood === 'starving' || mood === 'hungry') {
+    return route === 'knight'
+      ? '🛡️「搭檔，給我 1 題熱身卡，我們立刻重啟聖盾！」'
+      : '⚡「搭檔，雷射護目鏡電力不足…先餵我 1 題吧！」';
+  }
+  const wolfLines = [
+    '⚡ 絕對零度雷射掃描！後段魔王題全部鎖定！',
+    '🐺「今天守住 1 小時，考場就是我們的主場！」',
+    '🔥 數位核心同步率 100%！距離下一次進化越來越近！'
+  ];
+  const knightLines = [
+    '⚔️ 聖能長槍蓄力完畢！結構與大地難題一擊貫穿！',
+    '🛡️「不靠蠻力硬撐，我們靠每天穩定推進拿下技師證照！」',
+    '✨ 皇家紋章共鳴中！繼續累積 XP 解鎖究極體！'
+  ];
+  const pool = route === 'knight' ? knightLines : wolfLines;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
