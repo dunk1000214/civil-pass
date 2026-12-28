@@ -77,6 +77,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
     companionRoute
   );
 
+  const [homeMode, setHomeMode] = useState<'base' | 'study'>('base');
   const [showGallery, setShowGallery] = useState(false);
   const [showHoursEditor, setShowHoursEditor] = useState(false);
   const [tapCry, setTapCry] = useState<string | null>(null);
@@ -148,298 +149,420 @@ export const TodayView: React.FC<TodayViewProps> = ({
     setTapCry(getTapBattleCry(companionRoute, companion.stage, companion.mood));
   };
 
+  const questDetails = bounties.map((b) => {
+    if (b.id === 'card') {
+      return {
+        ...b,
+        xpTag: '+15 XP',
+        effect: '解除 LOW⚡ 低電量警報，立刻幫夥伴回血充能',
+        actionLabel: '去刷 1 張',
+        onAction: () => onLaunchStep1()
+      };
+    }
+    if (b.id === 'blind') {
+      return {
+        ...b,
+        xpTag: '+25 XP',
+        effect: '注入實戰數據，大幅推進下一階段進化條',
+        actionLabel: '去盲測',
+        onAction: () => onLaunchStep3('skeleton')
+      };
+    }
+    return {
+      ...b,
+      xpTag: '額外 +30 XP',
+      effect: '開啟金色 ✨ MAX 覺醒光環，穩保連勝火苗！',
+      actionLabel: '看菜單',
+      onAction: () => {
+        setHomeMode('study');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+  });
+
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* 1. Standalone Reality Exam Countdown Card (Anti-Calendar-Illusion) */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-2.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap text-xs text-[var(--muted)]">
-              <Clock className="w-3.5 h-3.5 text-[var(--warning)] shrink-0" />
-              <span>
-                距離考試 <strong className="text-[var(--fg)] tabular-nums">{reality.daysLeft}</strong> 天（僅 {reality.weeksLeft} 週）
-              </span>
-              <span className="opacity-45">·</span>
-              <span>扣掉育兒／雜事折損 {reality.bufferPct}%</span>
-            </div>
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-[var(--fg)]">
-                實戰僅剩 {reality.netHours} 小時
-              </span>
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-bold tabular-nums ${urgencyBadgeCls}`}
-              >
-                {reality.activeSubjectCount} 科平均每科 {reality.hoursPerSubject}h
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowHoursEditor((v) => !v)}
-            className="tap-scale shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-            title="微調你的平日／假日真實讀書時數"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {showHoursEditor ? '收合' : '調時數'}
-          </button>
-        </div>
-
-        <div className="space-y-1">
-          <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                reality.urgency === 'critical'
-                  ? 'bg-rose-500'
-                  : reality.urgency === 'tight'
-                    ? 'bg-amber-500'
-                    : 'bg-[var(--primary)]'
-              }`}
-              style={{ width: `${Math.max(6, reality.sufficiencyPct)}%` }}
-            />
-          </div>
-          <p className="text-xs text-[var(--muted)] leading-relaxed">{reality.wakeUpLine}</p>
-        </div>
-
-        {showHoursEditor && (
-          <div className="pt-2.5 border-t border-[var(--border)] grid grid-cols-3 gap-2 text-xs">
-            <label className="space-y-1">
-              <span className="block text-[11px] text-[var(--muted)]">平日每晚(h)</span>
-              <select
-                value={reality.weekdayHours}
-                onChange={(e) =>
-                  onPatchSettings({ weekdayStudyHours: parseFloat(e.target.value) })
-                }
-                className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
-              >
-                {[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].map((v) => (
-                  <option key={v} value={v}>
-                    {v} 小時
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="block text-[11px] text-[var(--muted)]">假日每天(h)</span>
-              <select
-                value={reality.weekendHours}
-                onChange={(e) =>
-                  onPatchSettings({ weekendStudyHours: parseFloat(e.target.value) })
-                }
-                className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
-              >
-                {[0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4].map((v) => (
-                  <option key={v} value={v}>
-                    {v} 小時
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="block text-[11px] text-[var(--muted)]">雜事/累倒折損</span>
-              <select
-                value={reality.bufferPct}
-                onChange={(e) =>
-                  onPatchSettings({ studyBufferPct: parseInt(e.target.value, 10) })
-                }
-                className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
-              >
-                {[0, 10, 15, 20, 25, 30, 40].map((v) => (
-                  <option key={v} value={v}>
-                    {v}%
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-      </section>
-
-      {/* 2. Standalone Digimon Vital-Bracelet Companion Card */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-3.5">
-        {/* Card Header: Route Switcher + Evolution Gallery */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="inline-flex items-center rounded-xl bg-[var(--surface)] border border-[var(--border)] p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                onPatchSettings({ companionStyle: 'wolf' });
-                setTapCry(null);
-              }}
-              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
-                companionRoute === 'wolf'
-                  ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
+      {/* Top Mode Switcher: Dedicated Companion Base (Default) vs Today's Study Menu */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--card)] border border-[var(--border)]">
+        <button
+          type="button"
+          onClick={() => setHomeMode('base')}
+          className={`tap-scale min-h-[42px] rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+            homeMode === 'base'
+              ? 'bg-[var(--primary)] text-[var(--primary-fg)] shadow-xs'
+              : 'text-[var(--muted)] hover:text-[var(--fg)]'
+          }`}
+        >
+          <span>{companionRoute === 'knight' ? '🛡️' : '🐺'}</span>
+          <span>夥伴養成基地</span>
+          {bountiesDoneCount < 3 && (
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                homeMode === 'base'
+                  ? 'bg-white/20 text-current'
+                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
               }`}
             >
-              🐺 蒼狼戰系
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onPatchSettings({ companionStyle: 'knight' });
-                setTapCry(null);
-              }}
-              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
-                companionRoute === 'knight'
-                  ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
-              }`}
-            >
-              🛡️ 皇家聖騎
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowGallery(true)}
-            className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--primary)] cursor-pointer shrink-0"
-          >
-            <BookOpen className="w-3.5 h-3.5" /> 進化圖鑑
-          </button>
-        </div>
-
-        {/* Main Interactive Pixel Stage + Stats */}
-        <div className="flex items-start gap-3.5 sm:gap-4">
-          <CompanionArtwork
-            style={companionRoute}
-            stage={companion.stage}
-            mood={companion.mood}
-            freezes={gamification.freezes}
-            size="md"
-            interactive
-            onInteract={handleDigimonTap}
-          />
-
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
-                {companion.rankLabel}
-              </span>
-              <span className="text-base font-extrabold tracking-tight">{companion.name}</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)]">
-                {companion.moodBadge}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2.5 flex-wrap text-xs text-[var(--muted)]">
-              <span className="inline-flex items-center gap-0.5 font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                <Flame className="w-3.5 h-3.5" /> 連續 {streak} 天
-              </span>
-              <span
-                className="inline-flex items-center gap-0.5 font-semibold text-sky-600 dark:text-sky-400 tabular-nums"
-                title={`免死金牌：忙碌漏簽時自動保住連勝！每連勝 5 天補送 1 張（上限 2 張），再連勝 ${daysToNextShield} 天送下 1 張`}
-              >
-                <Shield className="w-3.5 h-3.5" /> {gamification.freezes}/2 護盾
-              </span>
-              {gamification.bossesDefeated > 0 && (
-                <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
-                  <Award className="w-3.5 h-3.5" /> {gamification.bossesDefeated} 魔王
-                </span>
-              )}
-            </div>
-
-            {/* Long-term Digivolution XP Bar */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)] tabular-nums flex-wrap">
-                <span>
-                  Lv.{levelInfo.level} {levelInfo.title} ·{' '}
-                  <strong className="text-[var(--fg)]">{companion.xp} XP</strong>
-                </span>
-                <span>
-                  {companion.nextRankLabel
-                    ? `距「${companion.nextRankLabel}」還差 ${companion.xpToNext} XP`
-                    : '🏆 究極體滿級覺醒！'}
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-500"
-                  style={{ width: `${Math.max(4, companion.stageProgressPct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Interactive Speech Bubble */}
-            <div
-              className={`px-3 py-2 rounded-xl text-xs leading-relaxed border transition-colors ${
-                tapCry
-                  ? 'bg-cyan-500/10 border-cyan-500/40 text-[var(--fg)] font-medium'
-                  : companion.mood === 'starving' || companion.mood === 'hungry'
-                    ? 'bg-amber-500/10 border-amber-500/35 text-amber-900 dark:text-amber-200'
-                    : companion.mood === 'thriving'
-                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-900 dark:text-emerald-200'
-                      : 'bg-[var(--surface)] border-[var(--border)] text-[var(--fg)]'
-              }`}
-            >
-              {tapCry ? tapCry : `「${companion.speech}」`}
-            </div>
-          </div>
-        </div>
-
-        {/* Daily 3 Micro-Bounties */}
-        <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[var(--fg)]">
-              今日充能任務 ({bountiesDoneCount}/3)
-              {bountiesDoneCount === 2 && (
-                <span className="ml-1.5 text-[var(--warning)] font-bold">
-                  只差最後 1 格就拿 +30 XP！
-                </span>
-              )}
-              {bountiesDoneCount === 3 && (
-                <span className="ml-1.5 text-[var(--success)] font-bold">
-                  ✓ 全破關！數位能量滿載！
-                </span>
-              )}
+              {bountiesDoneCount}/3
             </span>
-            <span className="text-[11px] text-[var(--muted)]">全滿額外 +30 XP</span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {bounties.map((b) => (
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setHomeMode('study')}
+          className={`tap-scale min-h-[42px] rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+            homeMode === 'study'
+              ? 'bg-[var(--primary)] text-[var(--primary-fg)] shadow-xs'
+              : 'text-[var(--muted)] hover:text-[var(--fg)]'
+          }`}
+        >
+          <span>📚</span>
+          <span>今日讀書菜單</span>
+          <span
+            className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
+              homeMode === 'study'
+                ? 'bg-white/20 text-current'
+                : 'bg-[var(--surface)] text-[var(--muted)]'
+            }`}
+          >
+            {todayCount}/{goal}
+          </span>
+        </button>
+      </div>
+
+      {homeMode === 'base' ? (
+        <>
+          {/* 1. Dedicated Digimon Companion Base Card (Hero First-Glance!) */}
+          <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-4">
+            {/* Top Bar: Route Switcher + Gallery */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="inline-flex items-center rounded-xl bg-[var(--surface)] border border-[var(--border)] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPatchSettings({ companionStyle: 'wolf' });
+                    setTapCry(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
+                    companionRoute === 'wolf'
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  🐺 蒼狼戰系
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPatchSettings({ companionStyle: 'knight' });
+                    setTapCry(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
+                    companionRoute === 'knight'
+                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  🛡️ 皇家聖騎
+                </button>
+              </div>
+
               <button
-                key={b.id}
                 type="button"
-                onClick={() => {
-                  if (b.id === 'blind') onLaunchStep3('skeleton');
-                  else if (b.id === 'card') onLaunchStep1();
-                }}
-                className={`p-2 rounded-xl border text-left transition cursor-pointer ${
-                  b.done
-                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)] hover:border-[var(--primary)]'
-                }`}
+                onClick={() => setShowGallery(true)}
+                className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--primary)] cursor-pointer shrink-0"
               >
-                <div className="flex items-center justify-between gap-1">
-                  {b.done ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  ) : (
-                    <Circle className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
-                  )}
-                  <span className="text-[10px] font-mono tabular-nums opacity-75">
-                    {b.progressText}
+                <BookOpen className="w-3.5 h-3.5" /> 進化圖鑑
+              </button>
+            </div>
+
+            {/* Center-Stage Animated Digimon + Status */}
+            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
+              <CompanionArtwork
+                style={companionRoute}
+                stage={companion.stage}
+                mood={companion.mood}
+                freezes={gamification.freezes}
+                size="lg"
+                interactive
+                onInteract={handleDigimonTap}
+              />
+
+              <div className="flex-1 w-full min-w-0 space-y-2.5 text-center sm:text-left">
+                <div className="flex items-center justify-center sm:justify-start gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
+                    {companion.rankLabel}
+                  </span>
+                  <span className="text-lg font-extrabold tracking-tight">{companion.name}</span>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)]">
+                    {companion.moodBadge}
                   </span>
                 </div>
-                <div className="text-[11px] font-semibold mt-1 leading-tight line-clamp-1">
-                  {b.label}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      <EvolutionGalleryModal
-        open={showGallery}
-        currentStage={companion.stage}
-        currentXp={companion.xp}
-        route={companionRoute}
-        onChangeRoute={(nextRoute) => {
-          onPatchSettings({ companionStyle: nextRoute });
-          setTapCry(null);
-        }}
-        onClose={() => setShowGallery(false)}
-      />
+                <div className="flex items-center justify-center sm:justify-start gap-3 flex-wrap text-xs text-[var(--muted)]">
+                  <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                    <Flame className="w-3.5 h-3.5" /> 連續 {streak} 天
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400 tabular-nums"
+                    title={`免死金牌：忙碌漏簽時自動保住連勝！每連勝 5 天補送 1 張（上限 2 張），再連勝 ${daysToNextShield} 天送下 1 張`}
+                  >
+                    <Shield className="w-3.5 h-3.5" /> {gamification.freezes}/2 護盾（再 {daysToNextShield} 天+1）
+                  </span>
+                  {gamification.bossesDefeated > 0 && (
+                    <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
+                      <Award className="w-3.5 h-3.5" /> {gamification.bossesDefeated} 魔王
+                    </span>
+                  )}
+                </div>
+
+                {/* Speech Bubble */}
+                <div
+                  className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm leading-relaxed border text-left transition-colors ${
+                    tapCry
+                      ? 'bg-cyan-500/10 border-cyan-500/40 text-[var(--fg)] font-medium'
+                      : companion.mood === 'starving' || companion.mood === 'hungry'
+                        ? 'bg-amber-500/10 border-amber-500/35 text-amber-900 dark:text-amber-200'
+                        : companion.mood === 'thriving'
+                          ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-900 dark:text-emerald-200'
+                          : 'bg-[var(--surface)] border-[var(--border)] text-[var(--fg)]'
+                  }`}
+                >
+                  {tapCry ? tapCry : `「${companion.speech}」`}
+                </div>
+
+                {/* Next Evolution Preview Bar with Locked Silhouette */}
+                <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center gap-3 text-left">
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums flex-wrap">
+                      <span className="font-semibold text-[var(--fg)]">
+                        Lv.{levelInfo.level} {levelInfo.title} · {companion.xp} XP
+                      </span>
+                      <span className="text-[var(--primary)] font-bold">
+                        {companion.nextRankLabel
+                          ? `距進化「${companion.nextRankLabel}」差 ${companion.xpToNext} XP`
+                          : '🏆 已進化至究極體滿級！'}
+                      </span>
+                    </div>
+                    <div className="h-2.5 rounded-full bg-[var(--border)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-500"
+                        style={{ width: `${Math.max(4, companion.stageProgressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                  {companion.nextRankLabel && (
+                    <button
+                      type="button"
+                      onClick={() => setShowGallery(true)}
+                      className="shrink-0 flex flex-col items-center gap-0.5 cursor-pointer"
+                      title="點擊查看進化圖鑑"
+                    >
+                      <CompanionArtwork
+                        style={companionRoute}
+                        stage={companion.stage + 1}
+                        mood="happy"
+                        size="sm"
+                        lockedSilhouette
+                      />
+                      <span className="text-[10px] font-semibold text-[var(--muted)]">
+                        下階：{companion.nextRankLabel}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Explicit Quest List: What completing each quest does to your Digimon! */}
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-bold">
+                  今日養成任務（{bountiesDoneCount}/3 完成）
+                </div>
+                <span className="text-[11px] text-[var(--muted)]">
+                  完成任務直接幫夥伴充能＆進化
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {questDetails.map((q) => (
+                  <div
+                    key={q.id}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition ${
+                      q.done
+                        ? 'bg-emerald-500/8 border-emerald-500/35'
+                        : 'bg-[var(--surface)] border-[var(--border)]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {q.done ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-4 h-4 text-[var(--muted)] shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-sm font-bold ${
+                              q.done ? 'line-through text-emerald-700 dark:text-emerald-300' : ''
+                            }`}
+                          >
+                            {q.label}
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]">
+                            {q.progressText}
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                            {q.xpTag}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--muted)] leading-snug">
+                          → {q.effect}
+                        </div>
+                      </div>
+                    </div>
+
+                    {!q.done && (
+                      <button
+                        type="button"
+                        onClick={q.onAction}
+                        className="tap-scale shrink-0 px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
+                      >
+                        {q.actionLabel}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Primary Launch CTA into Today's Study Menu */}
+              <button
+                type="button"
+                onClick={() => {
+                  setHomeMode('study');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="tap-scale w-full min-h-[48px] py-3 px-4 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)] text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Zap className="w-4 h-4" />
+                {todayCount === 0
+                  ? '開始 30 秒熱身題・幫夥伴充能！'
+                  : '進入今日讀書菜單繼續養成'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </section>
+
+          {/* 2. Reality Exam Countdown Card (Cleanly below the Digimon Base) */}
+          <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap text-xs text-[var(--muted)]">
+                  <Clock className="w-3.5 h-3.5 text-[var(--warning)] shrink-0" />
+                  <span>
+                    距離考試{' '}
+                    <strong className="text-[var(--fg)] tabular-nums">{reality.daysLeft}</strong> 天（僅{' '}
+                    {reality.weeksLeft} 週）
+                  </span>
+                  <span className="opacity-45">·</span>
+                  <span>扣掉育兒／雜事折損 {reality.bufferPct}%</span>
+                </div>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-[var(--fg)]">
+                    實戰僅剩 {reality.netHours} 小時
+                  </span>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-bold tabular-nums ${urgencyBadgeCls}`}
+                  >
+                    {reality.activeSubjectCount} 科平均每科 {reality.hoursPerSubject}h
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowHoursEditor((v) => !v)}
+                className="tap-scale shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                title="微調你的平日／假日真實讀書時數"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                {showHoursEditor ? '收合' : '調時數'}
+              </button>
+            </div>
+
+            <div className="space-y-1">
+              <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    reality.urgency === 'critical'
+                      ? 'bg-rose-500'
+                      : reality.urgency === 'tight'
+                        ? 'bg-amber-500'
+                        : 'bg-[var(--primary)]'
+                  }`}
+                  style={{ width: `${Math.max(6, reality.sufficiencyPct)}%` }}
+                />
+              </div>
+              <p className="text-xs text-[var(--muted)] leading-relaxed">{reality.wakeUpLine}</p>
+            </div>
+
+            {showHoursEditor && (
+              <div className="pt-2.5 border-t border-[var(--border)] grid grid-cols-3 gap-2 text-xs">
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--muted)]">平日每晚(h)</span>
+                  <select
+                    value={reality.weekdayHours}
+                    onChange={(e) =>
+                      onPatchSettings({ weekdayStudyHours: parseFloat(e.target.value) })
+                    }
+                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
+                  >
+                    {[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].map((v) => (
+                      <option key={v} value={v}>
+                        {v} 小時
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--muted)]">假日每天(h)</span>
+                  <select
+                    value={reality.weekendHours}
+                    onChange={(e) =>
+                      onPatchSettings({ weekendStudyHours: parseFloat(e.target.value) })
+                    }
+                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
+                  >
+                    {[0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4].map((v) => (
+                      <option key={v} value={v}>
+                        {v} 小時
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--muted)]">雜事/累倒折損</span>
+                  <select
+                    value={reality.bufferPct}
+                    onChange={(e) =>
+                      onPatchSettings({ studyBufferPct: parseInt(e.target.value, 10) })
+                    }
+                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
+                  >
+                    {[0, 10, 15, 20, 25, 30, 40].map((v) => (
+                      <option key={v} value={v}>
+                        {v}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        <>
 
       {/* 2. Zero-Friction 30-Second Warm-Up Card (Immediate action right on home screen!) */}
       {warmupCard && (
@@ -794,6 +917,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
           })}
         </div>
       </section>
+        </>
+      )}
+
+      <EvolutionGalleryModal
+        open={showGallery}
+        currentStage={companion.stage}
+        currentXp={companion.xp}
+        route={companionRoute}
+        onChangeRoute={(nextRoute) => {
+          onPatchSettings({ companionStyle: nextRoute });
+          setTapCry(null);
+        }}
+        onClose={() => setShowGallery(false)}
+      />
     </div>
   );
 };
