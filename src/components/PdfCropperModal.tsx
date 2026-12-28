@@ -27,7 +27,7 @@ import {
   detectQuestionsBatch,
   VisionPageInput
 } from '../lib/geminiVision';
-import { stitchImagesVertically } from '../lib/imageStitch';
+import { encodeCanvasCompact, stitchImagesVertically } from '../lib/imageStitch';
 import { AiVisionProvider, BlindExample, SubjectId, UserSettings } from '../types';
 
 // Belt-and-suspenders polyfill for iOS Safari lacking ES2025 Map.prototype.getOrInsertComputed
@@ -355,7 +355,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
           const sy = Math.round((box.ymin / 1000) * pageCanvas.height);
           const sw = Math.max(20, Math.round(((box.xmax - box.xmin) / 1000) * pageCanvas.width));
           const sh = Math.max(20, Math.round(((box.ymax - box.ymin) / 1000) * pageCanvas.height));
-          const maxW = 960;
+          const maxW = 860;
           const outScale = sw > maxW ? maxW / sw : 1;
           const out = document.createElement('canvas');
           try {
@@ -365,7 +365,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             octx.fillStyle = '#ffffff';
             octx.fillRect(0, 0, out.width, out.height);
             octx.drawImage(pageCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
-            boxDataUrlMap.set(box.id, out.toDataURL('image/jpeg', 0.78));
+            boxDataUrlMap.set(box.id, encodeCanvasCompact(out, 0.7));
           } finally {
             releaseCanvas(out);
           }

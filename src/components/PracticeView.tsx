@@ -85,6 +85,10 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [onlyReady, setOnlyReady] = useState<boolean>(false);
   const [bossOnly, setBossOnly] = useState<boolean>(initialBossOnly);
   const [showScratchpad, setShowScratchpad] = useState<boolean>(false);
+  const [scratchpadFullscreen, setScratchpadFullscreen] = useState<boolean>(false);
+  const [splitLayout, setSplitLayout] = useState<'vertical' | 'horizontal'>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 900 ? 'horizontal' : 'vertical'
+  );
   const [activeId, setActiveId] = useState<string | null>(() => {
     const picked = pickSmartExample(
       state.examples,
@@ -593,20 +597,33 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 )}
               </div>
 
-              {/* Built-in Hand-Writing Scratchpad (Look at Question → Write Steps → Check Answer & Red-Pen Correct!) */}
+              {/* Built-in Hand-Writing Scratchpad */}
               {showScratchpad ? (
                 <ScratchpadCanvas
                   resetKey={activeEx.id}
+                  onToggleFullscreen={() => {
+                    setShowScratchpad(false);
+                    setScratchpadFullscreen(true);
+                  }}
                   onClose={() => setShowScratchpad(false)}
                 />
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowScratchpad(true)}
-                  className="tap-scale w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--primary)]/60 hover:border-[var(--primary)] text-sm font-semibold text-[var(--primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <PenTool className="w-4 h-4" /> 開啟手寫計算草稿紙（支援 iPad 觸控筆防誤觸 ＋ 紅筆訂正）
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setScratchpadFullscreen(true)}
+                    className="tap-scale flex-1 min-w-[220px] min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/50 hover:border-[var(--primary)] text-sm font-bold text-[var(--primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <PenTool className="w-4 h-4" /> 開啟手寫草稿（題目固定＋分割對照）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowScratchpad(true)}
+                    className="tap-scale min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--muted)] hover:text-[var(--fg)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    頁內展開
+                  </button>
+                </div>
               )}
 
               {/* 4-Layer Progressive Hints */}
@@ -1004,7 +1021,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       {zoomImage && (
         <div
           onClick={() => setZoomImage(null)}
-          className="fixed inset-0 z-50 bg-black/90 flex flex-col"
+          className="fixed inset-0 z-[60] bg-black/90 flex flex-col"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1049,6 +1066,171 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           </div>
           <div className="px-4 py-2 text-center text-[11px] text-white/70 shrink-0">
             左右滑動可看放大細節・點上方按鈕切換倍率或關閉
+          </div>
+        </div>
+      )}
+
+      {/* Pinned Split-Screen Hand-Writing Workspace (Question stays locked while writing!) */}
+      {scratchpadFullscreen && activeEx && (
+        <div
+          className="fixed inset-0 z-50 bg-[var(--bg)] flex flex-col overflow-hidden"
+          style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          {/* Compact Top Bar */}
+          <div className="px-3 sm:px-4 py-2 bg-[var(--surface)] border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: getSubjectById(activeEx.subjectId).accentHex }}
+              />
+              <span className="font-bold text-sm truncate">{activeEx.exampleLabel}</span>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[var(--primary)]/15 text-[var(--primary)] shrink-0">
+                {activeEx.pageRef}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setSplitLayout((l) => (l === 'vertical' ? 'horizontal' : 'vertical'))
+                }
+                className="tap-scale px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-bold text-[var(--fg)] cursor-pointer"
+                title="切換上下分割或左右分割"
+              >
+                {splitLayout === 'vertical' ? '⇄ 改左右分割' : '⇅ 改上下分割'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScratchpadFullscreen(false)}
+                className="tap-scale inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> 完成收合
+              </button>
+            </div>
+          </div>
+
+          {/* Split Panes: Independent Scrollable Question/Hints + Locked Full-Height Scratchpad */}
+          <div
+            className={`flex-1 min-h-0 flex gap-2 p-2 sm:p-3 overflow-hidden ${
+              splitLayout === 'horizontal' ? 'flex-row' : 'flex-col'
+            }`}
+          >
+            {/* Pane 1: Independent Scrollable Question + Hints + Answer */}
+            <div
+              className={`rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-y-auto p-3 space-y-2.5 ${
+                splitLayout === 'horizontal' ? 'w-[44%] h-full' : 'h-[38%] w-full'
+              }`}
+            >
+              {activeEx.questionImage && (
+                <div
+                  onClick={() => {
+                    setZoomScale(1.5);
+                    setZoomImage({
+                      src: activeEx.questionImage!,
+                      title: `${activeEx.exampleLabel} (${activeEx.pageRef})`
+                    });
+                  }}
+                  className="relative rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
+                >
+                  <img
+                    src={activeEx.questionImage}
+                    alt={`${activeEx.exampleLabel} 題目截圖`}
+                    className="w-full h-auto object-contain"
+                  />
+                  <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
+                    <ZoomIn className="w-3 h-3" /> 點圖放大
+                  </span>
+                </div>
+              )}
+
+              {activeEx.questionText && (
+                <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                  <RichContent content={activeEx.questionText} className="text-sm" />
+                </div>
+              )}
+
+              {!activeEx.questionImage && !activeEx.questionText && (
+                <div className="text-xs text-[var(--muted)] p-2">
+                  此題尚未附題目截圖，可對照講義 {activeEx.pageRef} 作答。
+                </div>
+              )}
+
+              {/* Quick Hint & Answer Peeks right inside Split Mode */}
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--border)]">
+                {[1, 2, 3, 4].map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    onClick={() => setHintLevel((prev) => Math.max(prev, lv))}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      hintLevel >= lv
+                        ? 'bg-[var(--primary)]/15 border-[var(--primary)]/50 text-[var(--primary)]'
+                        : 'bg-[var(--surface)] border-[var(--border)] text-[var(--muted)]'
+                    }`}
+                  >
+                    提示{lv}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setAnswerRevealed((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    answerRevealed
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-[var(--surface)] border-emerald-600/50 text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {answerRevealed ? '✓ 隱藏答案' : '核對答案'}
+                </button>
+              </div>
+
+              {hintLevel >= 1 && (
+                <div className="space-y-1.5">
+                  {[
+                    { lv: 1, title: '第 1 層・題型方向', content: activeEx.hint1Direction },
+                    { lv: 2, title: '第 2 層・必背公式', content: activeEx.hint2Formulas },
+                    { lv: 3, title: '第 3 層・SOP 步驟', content: activeEx.hint3Sop },
+                    { lv: 4, title: '第 4 層・考場地雷', content: activeEx.hint4Trap }
+                  ]
+                    .filter((h) => hintLevel >= h.lv)
+                    .map((h) => (
+                      <div
+                        key={h.lv}
+                        className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
+                      >
+                        <div className="text-[11px] font-bold text-[var(--primary)] mb-0.5">
+                          {h.title}
+                        </div>
+                        <RichContent content={h.content} className="text-xs sm:text-sm" />
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {answerRevealed && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35">
+                  <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mb-0.5">
+                    最終答案與簡述
+                  </div>
+                  <RichContent content={activeEx.summaryAndAnswer} className="text-xs sm:text-sm" />
+                </div>
+              )}
+            </div>
+
+            {/* Pane 2: Locked Full-Height Scratchpad */}
+            <div
+              className={`min-h-0 ${
+                splitLayout === 'horizontal' ? 'w-[56%] h-full' : 'h-[62%] w-full'
+              }`}
+            >
+              <ScratchpadCanvas
+                resetKey={activeEx.id}
+                fillHeight
+                isFullscreen
+                onToggleFullscreen={() => setScratchpadFullscreen(false)}
+              />
+            </div>
           </div>
         </div>
       )}

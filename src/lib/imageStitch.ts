@@ -8,12 +8,28 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Encodes a canvas into a compact WebP (or JPEG fallback on older browsers)
+ * so 100+ exam question crops stay lightweight and sync reliably.
+ */
+export function encodeCanvasCompact(canvas: HTMLCanvasElement, quality = 0.72): string {
+  try {
+    const webp = canvas.toDataURL('image/webp', quality);
+    if (webp.startsWith('data:image/webp')) {
+      return webp;
+    }
+  } catch {
+    // fallback to jpeg
+  }
+  return canvas.toDataURL('image/jpeg', Math.min(0.7, quality));
+}
+
+/**
  * Vertically stitches two or more images (e.g. a cross-page question stem + diagram)
- * into a single clean compressed JPEG with a subtle divider line between pages.
+ * into a single clean compressed image with a subtle divider line between pages.
  */
 export async function stitchImagesVertically(
   dataUrls: string[],
-  maxWidth = 960
+  maxWidth = 860
 ): Promise<string> {
   const valid = dataUrls.filter(Boolean);
   if (valid.length === 0) return '';
@@ -61,16 +77,16 @@ export async function stitchImagesVertically(
     }
   });
 
-  const outUrl = canvas.toDataURL('image/jpeg', 0.78);
+  const outUrl = encodeCanvasCompact(canvas, 0.72);
   canvas.width = 0;
   canvas.height = 0;
   return outUrl;
 }
 
 /**
- * Compresses a user-selected image File to a JPEG data URL (maxWidth=960).
+ * Compresses a user-selected image File to a compact data URL (maxWidth=860).
  */
-export function compressImageFile(file: File, maxWidth = 960): Promise<string> {
+export function compressImageFile(file: File, maxWidth = 860): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('讀取圖片失敗'));
@@ -87,7 +103,7 @@ export function compressImageFile(file: File, maxWidth = 960): Promise<string> {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const outUrl = canvas.toDataURL('image/jpeg', 0.74);
+        const outUrl = encodeCanvasCompact(canvas, 0.7);
         canvas.width = 0;
         canvas.height = 0;
         resolve(outUrl);

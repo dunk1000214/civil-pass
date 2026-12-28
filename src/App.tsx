@@ -35,6 +35,7 @@ import {
   getDailyBounties,
   getLevelInfo
 } from './lib/gamification';
+import { loadStateFromIDB, saveStateToIDB } from './lib/idbStorage';
 import {
   createInitialState,
   isExampleDue,
@@ -89,6 +90,9 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
   const suppressNextPushRef = useRef<boolean>(false);
+  const stateRef = useRef<WorkbenchState>(state);
+  const idbReadyRef = useRef<boolean>(false);
+  stateRef.current = state;
 
   const [aiExplainPending, setAiExplainPending] = useState<Record<string, string>>({});
   const [aiExplainErrors, setAiExplainErrors] = useState<Record<string, string>>({});
@@ -112,8 +116,11 @@ export default function App() {
     root.classList.remove('font-large', 'font-xlarge');
   }, [state.settings.theme]);
 
-  // Persist locally & debounced push to Supabase
+  // Persist locally (IndexedDB primary for unlimited images + localStorage fallback) & debounced push to Supabase
   useEffect(() => {
+    if (!idbReadyRef.current) return;
+
+    saveStateToIDB(state);
     saveLocalState(state);
 
     if (!cloudUser) return;
@@ -130,6 +137,7 @@ export default function App() {
       if (res.error) {
         setSyncStatus('error');
         setSyncError(res.error);
+        showNotice(`⚠️ 雲端同步暫時失敗（本機已安全保存）：${res.error}`);
       } else {
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
@@ -139,7 +147,7 @@ export default function App() {
     return () => {
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
-  }, [state, cloudUser]);
+  }, [state, cloudUser, showNotice]);
 
   const performSyncWithUser = useCallback(
     async (user: User, localSnapshot: WorkbenchState, silent = false) => {
@@ -156,13 +164,16 @@ export default function App() {
         // Lossless smart merge: keeps BOTH cloud chapters and any newly added local items!
         const merged = mergeWorkbenchStates(localSnapshot, pulled.state);
         suppressNextPushRef.current = true;
+        stateRef.current = merged;
         setState(merged);
+        await saveStateToIDB(merged);
         saveLocalState(merged);
 
         const pushed = await pushCloudState(user.id, merged);
         if (pushed.error) {
           setSyncStatus('error');
           setSyncError(pushed.error);
+          if (!silent) showNotice(`⚠️ 雲端上傳失敗（本機已安全保存）：${pushed.error}`);
           return;
         }
         setSyncStatus('synced');
@@ -189,22 +200,42 @@ export default function App() {
     const user = await getCurrentUser();
     setCloudUser(user);
     if (user) {
-      await performSyncWithUser(user, loadLocalState());
+      await performSyncWithUser(user, stateRef.current);
     } else {
       setSyncStatus('idle');
     }
   }, [performSyncWithUser]);
 
+  // Boot sequence: hydrate full state (including all images) from IndexedDB BEFORE enabling writes or cloud sync
   useEffect(() => {
-    refreshCloudAuth();
+    let cancelled = false;
+    (async () => {
+      const idbRaw = await loadStateFromIDB();
+      if (cancelled) return;
+      if (idbRaw) {
+        const idbState = normalizeState(idbRaw);
+        const mergedLocal = mergeWorkbenchStates(idbState, stateRef.current);
+        suppressNextPushRef.current = true;
+        stateRef.current = mergedLocal;
+        setState(mergedLocal);
+      } else {
+        // Seed IndexedDB with current localStorage state on first migration
+        await saveStateToIDB(stateRef.current);
+      }
+      idbReadyRef.current = true;
+      await refreshCloudAuth();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [refreshCloudAuth]);
 
-  // Auto-pull & merge whenever user switches back to this device/tab
+  // Auto-pull & merge whenever user switches back to this device/tab (using live stateRef, never stale localStorage!)
   useEffect(() => {
     if (!cloudUser) return;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        performSyncWithUser(cloudUser, loadLocalState(), true);
+      if (document.visibilityState === 'visible' && idbReadyRef.current) {
+        performSyncWithUser(cloudUser, stateRef.current, true);
       }
     };
     document.addEventListener('visibilitychange', onVisible);
@@ -363,7 +394,7 @@ export default function App() {
     const today = todayISO();
     let hitDailyGoal = false;
     let pendingCeleb: Omit<CelebrationEvent, 'id'> | null = null;
-    const baseXp = quality >= 3 ? 15 : 10;
+    const baseXp = quality === 1 ? 0 : quality === 2 ? 10 : 15;
 
     updateState((prev) => {
       const target = prev.cards.find((c) => c.id === cardId);
@@ -507,7 +538,7 @@ export default function App() {
 
       const baseXp =
         (defeatedBossLabel ? 50 : 0) +
-        (failed ? 10 : maxHintLevel === 0 ? 35 : mode === 'fullcalc' ? 35 : 20);
+        (failed ? 0 : maxHintLevel === 0 ? 35 : mode === 'fullcalc' ? 35 : 20);
       earnedBaseXp = baseXp;
 
       const draftNext: WorkbenchState = {
@@ -594,6 +625,8 @@ export default function App() {
 
     if (pendingCeleb) {
       triggerCelebration(pendingCeleb);
+    } else if (failed) {
+      showNotice('已標記為大魔王題（本次不加 XP・下次獨立攻克拿 +50 XP 賞金！）');
     } else {
       showNotice(
         scheduleLabel
