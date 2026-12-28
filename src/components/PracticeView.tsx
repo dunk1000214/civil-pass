@@ -10,6 +10,7 @@ import {
   ImagePlus,
   Layers,
   Pause,
+  PenTool,
   Play,
   RotateCcw,
   Scissors,
@@ -36,6 +37,7 @@ import {
 import { AiVisionProvider, BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
 import { BatchImageAttachment, PdfCropperModal } from './PdfCropperModal';
 import { RichContent } from './RichContent';
+import { ScratchpadCanvas } from './ScratchpadCanvas';
 
 interface PracticeViewProps {
   state: WorkbenchState;
@@ -82,6 +84,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [subjectFilter, setSubjectFilter] = useState<SubjectId | 'all'>('all');
   const [onlyReady, setOnlyReady] = useState<boolean>(false);
   const [bossOnly, setBossOnly] = useState<boolean>(initialBossOnly);
+  const [showScratchpad, setShowScratchpad] = useState<boolean>(false);
   const [activeId, setActiveId] = useState<string | null>(() => {
     const picked = pickSmartExample(
       state.examples,
@@ -589,6 +592,22 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Built-in Hand-Writing Scratchpad (Look at Question → Write Steps → Check Answer & Red-Pen Correct!) */}
+              {showScratchpad ? (
+                <ScratchpadCanvas
+                  resetKey={activeEx.id}
+                  onClose={() => setShowScratchpad(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowScratchpad(true)}
+                  className="tap-scale w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-dashed border-[var(--primary)]/60 hover:border-[var(--primary)] text-sm font-semibold text-[var(--primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <PenTool className="w-4 h-4" /> 開啟手寫計算草稿紙（支援 iPad 觸控筆防誤觸 ＋ 紅筆訂正）
+                </button>
+              )}
 
               {/* 4-Layer Progressive Hints */}
               <div className="space-y-2.5">
