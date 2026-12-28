@@ -26,6 +26,7 @@ import { SubjectsView } from './components/SubjectsView';
 import { TodayView } from './components/TodayView';
 import { getSubjectById, SUBJECTS } from './data/subjects';
 import { explainCardVisually, extractCardSearchTerm } from './lib/aiExplain';
+import { COMPANION_STAGES } from './lib/companion';
 import { addDaysISO, daysUntil, todayISO } from './lib/date';
 import {
   autoApplyStreakFreeze,
@@ -236,17 +237,31 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const getStageIdxForXp = (xpVal: number): number => {
+    let idx = 0;
+    for (let i = COMPANION_STAGES.length - 1; i >= 0; i--) {
+      if (xpVal >= COMPANION_STAGES[i].minXp) {
+        idx = i;
+        break;
+      }
+    }
+    return idx;
+  };
+
   /**
-   * Applies XP gain, checks 3/3 daily bounty bonus (+30 XP), 5-day streak shield grant,
-   * and level-up transitions inside any state update.
+   * Applies dual-track XP gain (wolf = blind calculation practice, knight = flashcards),
+   * checks 3/3 daily bounty bonus (+15 XP to BOTH partners), 5-day streak shield grant,
+   * partner evolution, and Engineer level-up transitions.
    */
   const enrichWithGamification = (
     prev: WorkbenchState,
     next: WorkbenchState,
     baseXp: number,
-    bossDefeatedNow = false
+    bossDefeatedNow = false,
+    xpTarget: 'wolf' | 'knight' = 'wolf'
   ): {
     finalState: WorkbenchState;
+    evolvedPartner: { icon: string; routeName: string; rankLabel: string; name: string } | null;
     leveledUpTo: { level: number; title: string } | null;
     earnedShield: boolean;
     earnedBountyBonus: boolean;
@@ -255,13 +270,21 @@ export default function App() {
     const today = todayISO();
     const prevG = prev.gamification || createDefaultGamification();
     const prevLevel = getLevelInfo(prevG.xp).level;
+    const prevWolfXp =
+      typeof prevG.wolfXp === 'number' ? prevG.wolfXp : Math.floor((prevG.xp || 0) / 2);
+    const prevKnightXp =
+      typeof prevG.knightXp === 'number' ? prevG.knightXp : (prevG.xp || 0) - prevWolfXp;
 
     let totalXpGain = baseXp;
+    let wolfGain = xpTarget === 'wolf' ? baseXp : 0;
+    let knightGain = xpTarget === 'knight' ? baseXp : 0;
     let bountyBonusDate = prevG.bountyBonusDate;
     let earnedBountyBonus = false;
     const allBountiesDone = getDailyBounties(next).every((b) => b.done);
     if (allBountiesDone && bountyBonusDate !== today) {
       totalXpGain += 30;
+      wolfGain += 15;
+      knightGain += 15;
       bountyBonusDate = today;
       earnedBountyBonus = true;
     }
@@ -279,6 +302,35 @@ export default function App() {
     }
 
     const nextXp = (prevG.xp || 0) + totalXpGain;
+    const nextWolfXp = prevWolfXp + wolfGain;
+    const nextKnightXp = prevKnightXp + knightGain;
+
+    let evolvedPartner: {
+      icon: string;
+      routeName: string;
+      rankLabel: string;
+      name: string;
+    } | null = null;
+    const nextWolfStage = getStageIdxForXp(nextWolfXp);
+    const nextKnightStage = getStageIdxForXp(nextKnightXp);
+    if (nextWolfStage > getStageIdxForXp(prevWolfXp)) {
+      const st = COMPANION_STAGES[nextWolfStage];
+      evolvedPartner = {
+        icon: '🐺',
+        routeName: '蒼狼戰系',
+        rankLabel: st.rankLabel,
+        name: st.wolfName
+      };
+    } else if (nextKnightStage > getStageIdxForXp(prevKnightXp)) {
+      const st = COMPANION_STAGES[nextKnightStage];
+      evolvedPartner = {
+        icon: '🛡️',
+        routeName: '皇家聖騎',
+        rankLabel: st.rankLabel,
+        name: st.knightName
+      };
+    }
+
     const nextLevelInfo = getLevelInfo(nextXp);
     const leveledUpTo =
       nextLevelInfo.level > prevLevel
@@ -291,12 +343,15 @@ export default function App() {
         gamification: {
           ...prevG,
           xp: nextXp,
+          wolfXp: nextWolfXp,
+          knightXp: nextKnightXp,
           freezes,
           lastFreezeGrantStreak,
           bossesDefeated: (prevG.bossesDefeated || 0) + (bossDefeatedNow ? 1 : 0),
           bountyBonusDate
         }
       },
+      evolvedPartner,
       leveledUpTo,
       earnedShield,
       earnedBountyBonus,
@@ -360,11 +415,18 @@ export default function App() {
         }
       };
 
-      const res = enrichWithGamification(prev, draftNext, baseXp, false);
-      if (res.leveledUpTo) {
+      const res = enrichWithGamification(prev, draftNext, baseXp, false, 'knight');
+      if (res.evolvedPartner) {
+        pendingCeleb = {
+          title: `⚡ 進化成功！${res.evolvedPartner.icon} ${res.evolvedPartner.name}！`,
+          subtitle: `${res.evolvedPartner.routeName}突破至「${res.evolvedPartner.rankLabel}」，快回基地看新造型！`,
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (res.leveledUpTo) {
         pendingCeleb = {
           title: `升級 Lv.${res.leveledUpTo.level}・${res.leveledUpTo.title}！`,
-          subtitle: '持續微習慣正在把你推向土木技師榜單',
+          subtitle: '🛡️ 皇家聖騎吸收閃卡能量，持續推進榜單！',
           xpDelta: res.totalXpGain,
           intensity: 'big'
         };
@@ -377,8 +439,8 @@ export default function App() {
         };
       } else if (res.earnedBountyBonus) {
         pendingCeleb = {
-          title: '🎯 今日 3 格懸賞全部破關！',
-          subtitle: '額外獲得 +30 XP 獎勵，今天超穩！',
+          title: '🎯 今日 3 格養成任務全破關！',
+          subtitle: '🐺 蒼狼 ＋ 🛡️ 聖騎 各獲得 +15 XP 額外獎勵！',
           xpDelta: res.totalXpGain,
           intensity: 'big'
         };
@@ -396,7 +458,7 @@ export default function App() {
     if (pendingCeleb) {
       triggerCelebration(pendingCeleb);
     } else if (quality >= 3) {
-      showNotice(`✓ 已記錄熟練度（+${baseXp} XP）`);
+      showNotice(`✓ 已記錄！🛡️ 皇家聖騎 +${baseXp} XP`);
     }
   };
 
@@ -409,6 +471,7 @@ export default function App() {
     const today = todayISO();
     const now = new Date().toISOString();
     let scheduleLabel = '';
+    let earnedBaseXp = 20;
     let pendingCeleb: Omit<CelebrationEvent, 'id'> | null = null;
 
     updateState((prev) => {
@@ -445,6 +508,7 @@ export default function App() {
       const baseXp =
         (defeatedBossLabel ? 50 : 0) +
         (failed ? 10 : maxHintLevel === 0 ? 35 : mode === 'fullcalc' ? 35 : 20);
+      earnedBaseXp = baseXp;
 
       const draftNext: WorkbenchState = {
         ...prev,
@@ -464,9 +528,22 @@ export default function App() {
         }
       };
 
-      const res = enrichWithGamification(prev, draftNext, baseXp, Boolean(defeatedBossLabel));
+      const res = enrichWithGamification(
+        prev,
+        draftNext,
+        baseXp,
+        Boolean(defeatedBossLabel),
+        'wolf'
+      );
 
-      if (res.leveledUpTo) {
+      if (res.evolvedPartner) {
+        pendingCeleb = {
+          title: `⚡ 進化成功！${res.evolvedPartner.icon} ${res.evolvedPartner.name}！`,
+          subtitle: `${res.evolvedPartner.routeName}突破至「${res.evolvedPartner.rankLabel}」，快回基地看新造型！`,
+          xpDelta: res.totalXpGain,
+          intensity: 'big'
+        };
+      } else if (res.leveledUpTo) {
         pendingCeleb = {
           title: `升級 Lv.${res.leveledUpTo.level}・${res.leveledUpTo.title}！`,
           subtitle: defeatedBossLabel
@@ -478,7 +555,7 @@ export default function App() {
       } else if (defeatedBossLabel) {
         pendingCeleb = {
           title: `🏆 擊敗大魔王 ${defeatedBossLabel}！`,
-          subtitle: `靠自己解出原本卡關的魔王題 → ${scheduleLabel}`,
+          subtitle: `🐺 蒼狼吸收大量實戰能量 → ${scheduleLabel}`,
           xpDelta: res.totalXpGain,
           intensity: 'big'
         };
@@ -491,8 +568,8 @@ export default function App() {
         };
       } else if (res.earnedBountyBonus) {
         pendingCeleb = {
-          title: '🎯 今日 3 格懸賞全部破關！',
-          subtitle: '額外獲得 +30 XP 獎勵！',
+          title: '🎯 今日 3 格養成任務全破關！',
+          subtitle: '🐺 蒼狼 ＋ 🛡️ 聖騎 各獲得 +15 XP 額外獎勵！',
           xpDelta: res.totalXpGain,
           intensity: 'big'
         };
@@ -506,7 +583,7 @@ export default function App() {
       } else if (!failed && maxHintLevel === 0) {
         pendingCeleb = {
           title: '⚡ 0 提示獨立秒殺！',
-          subtitle: scheduleLabel,
+          subtitle: `🐺 蒼狼戰系 +${baseXp} XP · ${scheduleLabel}`,
           xpDelta: res.totalXpGain,
           intensity: 'mini'
         };
@@ -518,7 +595,11 @@ export default function App() {
     if (pendingCeleb) {
       triggerCelebration(pendingCeleb);
     } else {
-      showNotice(scheduleLabel ? `已記錄：${scheduleLabel}` : '已記錄本次盲測結果！');
+      showNotice(
+        scheduleLabel
+          ? `已記錄（🐺 蒼狼 +${earnedBaseXp} XP）：${scheduleLabel}`
+          : `已記錄本次盲測（🐺 蒼狼 +${earnedBaseXp} XP）！`
+      );
     }
   };
 

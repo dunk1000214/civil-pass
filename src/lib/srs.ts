@@ -122,10 +122,17 @@ export function normalizeState(raw: WorkbenchState): WorkbenchState {
   const actLog = raw.activityLog || base.activityLog;
   const totalPastPoints = Object.values(actLog).reduce((s, n) => s + (Number(n) || 0), 0);
   const rawG = raw.gamification;
+  const resolvedXp = rawG && typeof rawG.xp === 'number' ? rawG.xp : totalPastPoints * 10;
+  const hasSplitXp =
+    typeof rawG?.wolfXp === 'number' || typeof rawG?.knightXp === 'number';
   const mergedGamification = {
     ...createDefaultGamification(),
     ...(rawG || {}),
-    xp: rawG && typeof rawG.xp === 'number' ? rawG.xp : totalPastPoints * 10,
+    xp: resolvedXp,
+    wolfXp: hasSplitXp ? Math.max(0, rawG?.wolfXp || 0) : Math.floor(resolvedXp / 2),
+    knightXp: hasSplitXp
+      ? Math.max(0, rawG?.knightXp || 0)
+      : resolvedXp - Math.floor(resolvedXp / 2),
     frozenDates: Array.isArray(rawG?.frozenDates) ? rawG.frozenDates : []
   };
 
@@ -305,6 +312,8 @@ export function mergeWorkbenchStates(
   const cloudG = cloud.gamification || createDefaultGamification();
   const mergedGamification = {
     xp: Math.max(localG.xp || 0, cloudG.xp || 0),
+    wolfXp: Math.max(localG.wolfXp || 0, cloudG.wolfXp || 0),
+    knightXp: Math.max(localG.knightXp || 0, cloudG.knightXp || 0),
     freezes: preferLocalMeta ? localG.freezes : cloudG.freezes,
     frozenDates: Array.from(new Set([...(cloudG.frozenDates || []), ...(localG.frozenDates || [])])),
     lastFreezeGrantStreak: Math.max(

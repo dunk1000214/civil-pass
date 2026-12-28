@@ -67,17 +67,38 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const bounties = getDailyBounties(state);
   const bountiesDoneCount = bounties.filter((b) => b.done).length;
 
-  const companionRoute = normalizeCompanionRoute(state.settings.companionStyle);
-  const companion = getCompanionStatus(
-    gamification.xp,
+  const todayBlindDone = done.date === today ? done.blindExCount : 0;
+  const todayCardDone =
+    done.date === today ? done.quickWinCount + done.calcCardCount : 0;
+
+  const wolfXp =
+    typeof gamification.wolfXp === 'number'
+      ? gamification.wolfXp
+      : Math.floor((gamification.xp || 0) / 2);
+  const knightXp =
+    typeof gamification.knightXp === 'number'
+      ? gamification.knightXp
+      : (gamification.xp || 0) - wolfXp;
+
+  const wolfCompanion = getCompanionStatus(
+    wolfXp,
     streak,
-    todayCount,
+    todayBlindDone > 0 ? Math.max(todayBlindDone, todayCount >= goal ? goal : 1) : 0,
     goal,
     gamification.freezes,
-    companionRoute
+    'wolf'
+  );
+  const knightCompanion = getCompanionStatus(
+    knightXp,
+    streak,
+    todayCardDone > 0 ? Math.max(todayCardDone, todayCount >= goal ? goal : 1) : 0,
+    goal,
+    gamification.freezes,
+    'knight'
   );
 
   const [homeMode, setHomeMode] = useState<'base' | 'study'>('base');
+  const [galleryRoute, setGalleryRoute] = useState<'wolf' | 'knight'>('wolf');
   const [showGallery, setShowGallery] = useState(false);
   const [showHoursEditor, setShowHoursEditor] = useState(false);
   const [tapCry, setTapCry] = useState<string | null>(null);
@@ -145,33 +166,29 @@ export const TodayView: React.FC<TodayViewProps> = ({
         ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
         : 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/35';
 
-  const handleDigimonTap = () => {
-    setTapCry(getTapBattleCry(companionRoute, companion.stage, companion.mood));
-  };
-
   const questDetails = bounties.map((b) => {
     if (b.id === 'card') {
       return {
         ...b,
-        xpTag: '+15 XP',
-        effect: '解除 LOW⚡ 低電量警報，立刻幫夥伴回血充能',
-        actionLabel: '去刷 1 張',
+        xpTag: '🛡️ 聖騎 +15 XP',
+        effect: '解除皇家聖騎 LOW⚡ 低電量警報，累積背科／測量進化能量',
+        actionLabel: '刷閃卡',
         onAction: () => onLaunchStep1()
       };
     }
     if (b.id === 'blind') {
       return {
         ...b,
-        xpTag: '+25 XP',
-        effect: '注入實戰數據，大幅推進下一階段進化條',
+        xpTag: '🐺 蒼狼 +25 XP',
+        effect: '解除蒼狼戰系低電量，注入計算實戰數據推進進化條',
         actionLabel: '去盲測',
         onAction: () => onLaunchStep3('skeleton')
       };
     }
     return {
       ...b,
-      xpTag: '額外 +30 XP',
-      effect: '開啟金色 ✨ MAX 覺醒光環，穩保連勝火苗！',
+      xpTag: '🐺＋🛡️ 各 +15 XP',
+      effect: '雙夥伴同步觸發金色 ✨ MAX 光環，穩保連勝火苗！',
       actionLabel: '看菜單',
       onAction: () => {
         setHomeMode('study');
@@ -179,6 +196,29 @@ export const TodayView: React.FC<TodayViewProps> = ({
       }
     };
   });
+
+  const dualPartners = [
+    {
+      route: 'wolf' as const,
+      icon: '🐺',
+      roleLabel: '計算盲測專精',
+      status: wolfCompanion,
+      fedToday: todayBlindDone > 0,
+      todayCountText: todayBlindDone > 0 ? `今日已盲測 ${todayBlindDone} 題` : '今日還沒盲測',
+      feedBtnLabel: '🎯 盲測餵蒼狼',
+      onFeed: () => onLaunchStep3('skeleton')
+    },
+    {
+      route: 'knight' as const,
+      icon: '🛡️',
+      roleLabel: '閃卡／施工／測量專精',
+      status: knightCompanion,
+      fedToday: todayCardDone > 0,
+      todayCountText: todayCardDone > 0 ? `今日已刷 ${todayCardDone} 張卡` : '今日還沒刷卡',
+      feedBtnLabel: '⚡ 刷卡餵聖騎',
+      onFeed: () => onLaunchStep1()
+    }
+  ];
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -193,8 +233,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
               : 'text-[var(--muted)] hover:text-[var(--fg)]'
           }`}
         >
-          <span>{companionRoute === 'knight' ? '🛡️' : '🐺'}</span>
-          <span>夥伴養成基地</span>
+          <span>🐺🛡️</span>
+          <span>雙夥伴基地</span>
           {bountiesDoneCount < 3 && (
             <span
               className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
@@ -232,39 +272,28 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
       {homeMode === 'base' ? (
         <>
-          {/* 1. Dedicated Digimon Companion Base Card (Hero First-Glance!) */}
+          {/* 1. Dedicated Dual-Track Digimon Companion Base Card */}
           <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-4">
-            {/* Top Bar: Route Switcher + Gallery */}
+            {/* Shared Engineer Status Header */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex items-center rounded-xl bg-[var(--surface)] border border-[var(--border)] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPatchSettings({ companionStyle: 'wolf' });
-                    setTapCry(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
-                    companionRoute === 'wolf'
-                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
-                  }`}
+              <div className="flex items-center gap-2 flex-wrap text-xs">
+                <span className="font-bold px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
+                  Lv.{levelInfo.level} {levelInfo.title}
+                </span>
+                <span className="inline-flex items-center gap-0.5 font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                  <Flame className="w-3.5 h-3.5" /> 連續 {streak} 天
+                </span>
+                <span
+                  className="inline-flex items-center gap-0.5 font-semibold text-sky-600 dark:text-sky-400 tabular-nums"
+                  title={`免死金牌：忙碌漏簽時自動保住連勝！每連勝 5 天補送 1 張（上限 2 張），再連勝 ${daysToNextShield} 天送下 1 張`}
                 >
-                  🐺 蒼狼戰系
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPatchSettings({ companionStyle: 'knight' });
-                    setTapCry(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition ${
-                    companionRoute === 'knight'
-                      ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
-                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
-                  }`}
-                >
-                  🛡️ 皇家聖騎
-                </button>
+                  <Shield className="w-3.5 h-3.5" /> {gamification.freezes}/2 護盾
+                </span>
+                {gamification.bossesDefeated > 0 && (
+                  <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
+                    <Award className="w-3.5 h-3.5" /> {gamification.bossesDefeated} 魔王
+                  </span>
+                )}
               </div>
 
               <button
@@ -272,106 +301,132 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 onClick={() => setShowGallery(true)}
                 className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--primary)] cursor-pointer shrink-0"
               >
-                <BookOpen className="w-3.5 h-3.5" /> 進化圖鑑
+                <BookOpen className="w-3.5 h-3.5" /> 雙軌圖鑑
               </button>
             </div>
 
-            {/* Center-Stage Animated Digimon + Status */}
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
-              <CompanionArtwork
-                style={companionRoute}
-                stage={companion.stage}
-                mood={companion.mood}
-                freezes={gamification.freezes}
-                size="lg"
-                interactive
-                onInteract={handleDigimonTap}
-              />
-
-              <div className="flex-1 w-full min-w-0 space-y-2.5 text-center sm:text-left">
-                <div className="flex items-center justify-center sm:justify-start gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
-                    {companion.rankLabel}
-                  </span>
-                  <span className="text-lg font-extrabold tracking-tight">{companion.name}</span>
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)]">
-                    {companion.moodBadge}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-center sm:justify-start gap-3 flex-wrap text-xs text-[var(--muted)]">
-                  <span className="inline-flex items-center gap-1 font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                    <Flame className="w-3.5 h-3.5" /> 連續 {streak} 天
-                  </span>
-                  <span
-                    className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400 tabular-nums"
-                    title={`免死金牌：忙碌漏簽時自動保住連勝！每連勝 5 天補送 1 張（上限 2 張），再連勝 ${daysToNextShield} 天送下 1 張`}
-                  >
-                    <Shield className="w-3.5 h-3.5" /> {gamification.freezes}/2 護盾（再 {daysToNextShield} 天+1）
-                  </span>
-                  {gamification.bossesDefeated > 0 && (
-                    <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
-                      <Award className="w-3.5 h-3.5" /> {gamification.bossesDefeated} 魔王
-                    </span>
-                  )}
-                </div>
-
-                {/* Speech Bubble */}
+            {/* Dual-Track Living Partners Side-by-Side (文武雙修防偏科!) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {dualPartners.map((p) => (
                 <div
-                  className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm leading-relaxed border text-left transition-colors ${
-                    tapCry
-                      ? 'bg-cyan-500/10 border-cyan-500/40 text-[var(--fg)] font-medium'
-                      : companion.mood === 'starving' || companion.mood === 'hungry'
-                        ? 'bg-amber-500/10 border-amber-500/35 text-amber-900 dark:text-amber-200'
-                        : companion.mood === 'thriving'
-                          ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-900 dark:text-emerald-200'
-                          : 'bg-[var(--surface)] border-[var(--border)] text-[var(--fg)]'
+                  key={p.route}
+                  className={`p-3.5 rounded-2xl border space-y-3 transition ${
+                    p.fedToday
+                      ? 'bg-[var(--surface)]/75 border-cyan-500/35'
+                      : 'bg-[var(--surface)] border-amber-500/35'
                   }`}
                 >
-                  {tapCry ? tapCry : `「${companion.speech}」`}
-                </div>
-
-                {/* Next Evolution Preview Bar with Locked Silhouette */}
-                <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center gap-3 text-left">
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums flex-wrap">
-                      <span className="font-semibold text-[var(--fg)]">
-                        Lv.{levelInfo.level} {levelInfo.title} · {companion.xp} XP
-                      </span>
-                      <span className="text-[var(--primary)] font-bold">
-                        {companion.nextRankLabel
-                          ? `距進化「${companion.nextRankLabel}」差 ${companion.xpToNext} XP`
-                          : '🏆 已進化至究極體滿級！'}
-                      </span>
-                    </div>
-                    <div className="h-2.5 rounded-full bg-[var(--border)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-500"
-                        style={{ width: `${Math.max(4, companion.stageProgressPct)}%` }}
-                      />
-                    </div>
-                  </div>
-                  {companion.nextRankLabel && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">
+                      {p.icon} {p.roleLabel}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setShowGallery(true)}
-                      className="shrink-0 flex flex-col items-center gap-0.5 cursor-pointer"
-                      title="點擊查看進化圖鑑"
+                      onClick={() => {
+                        setGalleryRoute(p.route);
+                        setShowGallery(true);
+                      }}
+                      className="text-[11px] font-semibold text-[var(--primary)] hover:underline cursor-pointer"
                     >
-                      <CompanionArtwork
-                        style={companionRoute}
-                        stage={companion.stage + 1}
-                        mood="happy"
-                        size="sm"
-                        lockedSilhouette
-                      />
-                      <span className="text-[10px] font-semibold text-[var(--muted)]">
-                        下階：{companion.nextRankLabel}
-                      </span>
+                      圖鑑 →
                     </button>
-                  )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <CompanionArtwork
+                      style={p.route}
+                      stage={p.status.stage}
+                      mood={p.status.mood}
+                      freezes={gamification.freezes}
+                      size="md"
+                      interactive
+                      onInteract={() =>
+                        setTapCry(getTapBattleCry(p.route, p.status.stage, p.status.mood))
+                      }
+                    />
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-fg)]">
+                          {p.status.rankLabel}
+                        </span>
+                        <span className="text-sm font-extrabold truncate">{p.status.name}</span>
+                      </div>
+                      <div
+                        className={`text-[11px] font-semibold ${
+                          p.fedToday
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {p.fedToday ? `✓ ${p.todayCountText}` : `⚡ ${p.todayCountText}`}
+                      </div>
+
+                      {/* Partner Independent XP Progress */}
+                      <div className="space-y-1 pt-0.5">
+                        <div className="flex items-center justify-between text-[10px] text-[var(--muted)] tabular-nums">
+                          <span className="font-bold text-[var(--fg)]">{p.status.xp} XP</span>
+                          <span>
+                            {p.status.nextRankLabel
+                              ? `距「${p.status.nextRankLabel}」差 ${p.status.xpToNext}`
+                              : '🏆 究極體滿級'}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              p.route === 'wolf'
+                                ? 'bg-gradient-to-r from-sky-500 to-cyan-400'
+                                : 'bg-gradient-to-r from-amber-500 to-yellow-400'
+                            }`}
+                            style={{ width: `${Math.max(4, p.status.stageProgressPct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={p.onFeed}
+                    className={`tap-scale w-full min-h-[38px] py-1.5 px-3 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      p.fedToday
+                        ? 'bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-[var(--fg)]'
+                        : 'bg-[var(--primary)] text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]'
+                    }`}
+                  >
+                    {p.feedBtnLabel}
+                  </button>
                 </div>
-              </div>
+              ))}
+            </div>
+
+            {/* Interactive Tap Battle-Cry / Balance Tip Banner */}
+            <div
+              className={`px-3.5 py-2.5 rounded-xl text-xs leading-relaxed border transition-colors ${
+                tapCry
+                  ? 'bg-cyan-500/10 border-cyan-500/40 text-[var(--fg)] font-medium'
+                  : 'bg-[var(--surface)] border-[var(--border)] text-[var(--muted)]'
+              }`}
+            >
+              {tapCry ? (
+                tapCry
+              ) : todayBlindDone === 0 && todayCardDone === 0 ? (
+                <span>
+                  💡 <strong>文武雙修模式啟動</strong>：刷計算盲測養 <strong>🐺 蒼狼</strong>、刷閃卡養 <strong>🛡️ 聖騎</strong>！點任一隻角色還能觸發互動必殺技喔。
+                </span>
+              ) : todayBlindDone > 0 && todayCardDone === 0 ? (
+                <span>
+                  ⚖️ <strong>🐺 蒼狼已經吃飽啦！</strong>順手刷 1 張施工／測量閃卡，別讓旁邊的 <strong>🛡️ 皇家聖騎</strong> 餓肚子！
+                </span>
+              ) : todayCardDone > 0 && todayBlindDone === 0 ? (
+                <span>
+                  ⚖️ <strong>🛡️ 皇家聖騎元氣滿滿！</strong>晚上有精神時盲測 1 題骨架，幫 <strong>🐺 蒼狼戰系</strong> 也補點經驗值！
+                </span>
+              ) : (
+                <span>
+                  ✨ <strong>太強了！今天文武雙修都餵到了！</strong>雙夥伴同步進化中，繼續保持這個節奏穩穩上榜 🎉
+                </span>
+              )}
             </div>
 
             {/* Explicit Quest List: What completing each quest does to your Digimon! */}
@@ -381,7 +436,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   今日養成任務（{bountiesDoneCount}/3 完成）
                 </div>
                 <span className="text-[11px] text-[var(--muted)]">
-                  完成任務直接幫夥伴充能＆進化
+                  完成 3/3 雙夥伴各送 +15 XP
                 </span>
               </div>
 
@@ -447,7 +502,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
               >
                 <Zap className="w-4 h-4" />
                 {todayCount === 0
-                  ? '開始 30 秒熱身題・幫夥伴充能！'
+                  ? '開始 30 秒熱身題・立刻啟動雙軌養成！'
                   : '進入今日讀書菜單繼續養成'}
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -922,13 +977,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
       <EvolutionGalleryModal
         open={showGallery}
-        currentStage={companion.stage}
-        currentXp={companion.xp}
-        route={companionRoute}
-        onChangeRoute={(nextRoute) => {
-          onPatchSettings({ companionStyle: nextRoute });
-          setTapCry(null);
-        }}
+        wolfXp={wolfXp}
+        knightXp={knightXp}
+        route={galleryRoute}
+        onChangeRoute={(nextRoute) => setGalleryRoute(nextRoute)}
         onClose={() => setShowGallery(false)}
       />
     </div>

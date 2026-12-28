@@ -114,6 +114,8 @@ export interface UserSettings {
 
 export interface GamificationState {
   xp: number;
+  wolfXp?: number; // 🐺 蒼狼戰系：專吃「計算盲測」經驗值
+  knightXp?: number; // 🛡️ 皇家聖騎：專吃「閃卡／施工／測量」經驗值
   freezes: number; // 0..2 streak freeze shields (earned every 5-day streak)
   frozenDates: string[]; // YYYY-MM-DD dates protected by a freeze shield
   lastFreezeGrantStreak: number;

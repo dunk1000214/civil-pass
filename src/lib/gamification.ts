@@ -27,6 +27,8 @@ const LEVEL_THRESHOLDS: { minXp: number; title: string }[] = [
 export function createDefaultGamification(): GamificationState {
   return {
     xp: 0,
+    wolfXp: 0,
+    knightXp: 0,
     freezes: 1, // Start with 1 welcome shield so working parents feel safe from day 1
     frozenDates: [],
     lastFreezeGrantStreak: 0,

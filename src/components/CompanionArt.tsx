@@ -188,8 +188,8 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
 
 interface EvolutionGalleryModalProps {
   open: boolean;
-  currentStage: number;
-  currentXp: number;
+  wolfXp: number;
+  knightXp: number;
   route: DigimonRoute;
   onChangeRoute: (next: DigimonRoute) => void;
   onClose: () => void;
@@ -197,22 +197,41 @@ interface EvolutionGalleryModalProps {
 
 export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
   open,
-  currentStage,
-  currentXp,
+  wolfXp,
+  knightXp,
   route,
   onChangeRoute,
   onClose
 }) => {
   if (!open) return null;
 
+  const activeXp = route === 'knight' ? knightXp : wolfXp;
+  let currentStage = 0;
+  for (let i = COMPANION_STAGES.length - 1; i >= 0; i--) {
+    if (activeXp >= COMPANION_STAGES[i].minXp) {
+      currentStage = i;
+      break;
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 overflow-y-auto overflow-x-hidden">
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-bold">數碼進化圖鑑（32-bit 像素版）</h3>
+            <h3 className="text-base font-bold">雙軌數碼進化圖鑑（32-bit 像素）</h3>
             <p className="text-xs text-[var(--muted)]">
-              目前累積 <strong className="text-[var(--fg)] tabular-nums">{currentXp} XP</strong> · 刷卡、盲測與擊敗魔王題都會累積進化能量！
+              {route === 'wolf' ? (
+                <>
+                  🐺 蒼狼戰系（專吃<strong className="text-[var(--fg)]">計算盲測</strong>）：目前{' '}
+                  <strong className="text-[var(--fg)] tabular-nums">{wolfXp} XP</strong>
+                </>
+              ) : (
+                <>
+                  🛡️ 皇家聖騎（專吃<strong className="text-[var(--fg)]">閃卡／施工／測量</strong>）：目前{' '}
+                  <strong className="text-[var(--fg)] tabular-nums">{knightXp} XP</strong>
+                </>
+              )}
             </p>
           </div>
           <button
@@ -229,24 +248,24 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
           <button
             type="button"
             onClick={() => onChangeRoute('wolf')}
-            className={`tap-scale py-2.5 px-3 rounded-xl border text-sm font-bold cursor-pointer transition ${
+            className={`tap-scale py-2 px-3 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer transition ${
               route === 'wolf'
                 ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
                 : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)]'
             }`}
           >
-            🐺 蒼狼戰系
+            🐺 蒼狼戰系 ({wolfXp} XP)
           </button>
           <button
             type="button"
             onClick={() => onChangeRoute('knight')}
-            className={`tap-scale py-2.5 px-3 rounded-xl border text-sm font-bold cursor-pointer transition ${
+            className={`tap-scale py-2 px-3 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer transition ${
               route === 'knight'
                 ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
                 : 'bg-[var(--surface)] text-[var(--fg)] border-[var(--border)]'
             }`}
           >
-            🛡️ 皇家聖騎
+            🛡️ 皇家聖騎 ({knightXp} XP)
           </button>
         </div>
 
@@ -289,7 +308,11 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
                     {unlocked ? title : '？？？'}
                   </div>
                   <div className="text-[11px] text-[var(--muted)] leading-snug">
-                    {unlocked ? tag : '持續每天刷題累積 XP 解鎖剪影！'}
+                    {unlocked
+                      ? tag
+                      : route === 'wolf'
+                        ? '多刷計算盲測累積 XP 解鎖！'
+                        : '多刷施工／測量閃卡解鎖！'}
                   </div>
                   <div className="text-[10px] font-mono text-[var(--muted)] mt-0.5">
                     {unlocked ? `✓ 已解鎖 (${st.minXp} XP)` : `🔒 ${st.minXp} XP 解鎖`}
