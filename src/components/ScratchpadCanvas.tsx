@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Eraser,
+  Loader2,
   Maximize2,
   Minimize2,
   PenTool,
   RotateCcw,
+  Sparkles,
   Trash2,
   X
 } from 'lucide-react';
@@ -15,6 +17,8 @@ interface ScratchpadCanvasProps {
   /** When true, fills 100% of parent flex container (used in pinned split-screen workspace) */
   fillHeight?: boolean;
   isFullscreen?: boolean;
+  aiGrading?: boolean;
+  onRequestAiGrade?: (canvasDataUrl: string) => void;
   onToggleFullscreen?: () => void;
   onClose?: () => void;
 }
@@ -83,6 +87,8 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
   resetKey,
   fillHeight = false,
   isFullscreen = false,
+  aiGrading = false,
+  onRequestAiGrade,
   onToggleFullscreen,
   onClose
 }) => {
@@ -396,6 +402,26 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     redrawAll();
   };
 
+  const handleTriggerAiGrade = () => {
+    if (!onRequestAiGrade || !canvasRef.current || strokesRef.current.length === 0) return;
+    const src = canvasRef.current;
+    // Composite white paper background behind transparent canvas strokes so Vision AI reads ink clearly
+    const out = document.createElement('canvas');
+    const maxW = 1024;
+    const scale = src.width > maxW ? maxW / src.width : 1;
+    out.width = Math.max(1, Math.round(src.width * scale));
+    out.height = Math.max(1, Math.round(src.height * scale));
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(src, 0, 0, out.width, out.height);
+    const dataUrl = out.toDataURL('image/jpeg', 0.82);
+    out.width = 0;
+    out.height = 0;
+    onRequestAiGrade(dataUrl);
+  };
+
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
@@ -495,6 +521,26 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {onRequestAiGrade && (
+            <button
+              type="button"
+              disabled={strokeCount === 0 || aiGrading}
+              onClick={handleTriggerAiGrade}
+              className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-[11px] font-bold shadow-xs disabled:opacity-40 cursor-pointer"
+              title="把手寫算式傳給 AI，自動抓出哪一行公式／符號算錯"
+            >
+              {aiGrading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> 批改中…
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" /> AI 批改
+                </>
+              )}
+            </button>
+          )}
+
           {/* True Apple Pencil Palm Rejection Toggle */}
           <button
             type="button"

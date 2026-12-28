@@ -48,6 +48,7 @@ import {
   saveLocalState
 } from './lib/srs';
 import { getCurrentUser, pullCloudState, pushCloudState } from './lib/supabase';
+import { offloadInlineImagesToStorage } from './lib/supabaseStorage';
 import {
   AiVisionProvider,
   BlindExample,
@@ -133,7 +134,17 @@ export default function App() {
     syncTimerRef.current = window.setTimeout(async () => {
       setSyncStatus('syncing');
       setSyncError(null);
-      const res = await pushCloudState(cloudUser.id, state);
+      let stateToPush = state;
+      const offloaded = await offloadInlineImagesToStorage(cloudUser.id, state);
+      if (offloaded.uploadedCount > 0) {
+        stateToPush = offloaded.nextState;
+        suppressNextPushRef.current = true;
+        stateRef.current = stateToPush;
+        setState(stateToPush);
+        await saveStateToIDB(stateToPush);
+        saveLocalState(stateToPush);
+      }
+      const res = await pushCloudState(cloudUser.id, stateToPush);
       if (res.error) {
         setSyncStatus('error');
         setSyncError(res.error);
@@ -162,7 +173,11 @@ export default function App() {
 
       if (pulled.state) {
         // Lossless smart merge: keeps BOTH cloud chapters and any newly added local items!
-        const merged = mergeWorkbenchStates(localSnapshot, pulled.state);
+        let merged = mergeWorkbenchStates(localSnapshot, pulled.state);
+        const offloaded = await offloadInlineImagesToStorage(user.id, merged);
+        if (offloaded.uploadedCount > 0) {
+          merged = offloaded.nextState;
+        }
         suppressNextPushRef.current = true;
         stateRef.current = merged;
         setState(merged);

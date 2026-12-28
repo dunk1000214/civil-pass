@@ -17,6 +17,7 @@ import {
   Search,
   Shuffle,
   Smartphone,
+  Sparkles,
   Square,
   StickyNote,
   Trash2,
@@ -26,6 +27,12 @@ import {
   ZoomIn
 } from 'lucide-react';
 import { getSubjectById, SUBJECTS } from '../data/subjects';
+import {
+  COMMON_ERROR_TAGS,
+  GradeHandwritingResult,
+  gradeHandwritingWithAI,
+  parseSopSteps
+} from '../lib/aiGradeHandwriting';
 import { daysUntil, todayISO } from '../lib/date';
 import { compressImageFile, stitchImagesVertically } from '../lib/imageStitch';
 import {
@@ -108,6 +115,10 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [zoomScale, setZoomScale] = useState<1 | 1.5 | 2>(1.5);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [noteOpen, setNoteOpen] = useState<boolean>(false);
+  const [checkedFlaws, setCheckedFlaws] = useState<Set<string>>(new Set());
+  const [aiGrading, setAiGrading] = useState<boolean>(false);
+  const [aiGradeResult, setAiGradeResult] = useState<GradeHandwritingResult | null>(null);
+  const [aiGradeError, setAiGradeError] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
@@ -184,7 +195,51 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   useEffect(() => {
     setNoteDraft(activeEx?.personalNote || '');
     setNoteOpen(Boolean(activeEx?.personalNote));
+    setCheckedFlaws(new Set());
+    setAiGradeResult(null);
+    setAiGradeError(null);
   }, [activeEx?.id, activeEx?.personalNote]);
+
+  const appendMemoLine = (newLines: string[]) => {
+    if (!activeEx || newLines.length === 0) return;
+    const existing = (activeEx.personalNote || '').trim();
+    const filtered = newLines.filter((l) => l && !existing.includes(l));
+    if (filtered.length === 0) return;
+    const merged = existing ? `${existing}\n${filtered.join('\n')}` : filtered.join('\n');
+    onUpdateExampleNote(activeEx.id, merged);
+    setNoteDraft(merged);
+    setNoteOpen(true);
+  };
+
+  const toggleFlawTag = (tag: string) => {
+    setCheckedFlaws((prev) => {
+      const next = new Set(prev);
+      if (next.has(tag)) next.delete(tag);
+      else next.add(tag);
+      return next;
+    });
+  };
+
+  const handleSaveCheckedFlaws = () => {
+    if (checkedFlaws.size === 0) return;
+    const tags = Array.from(checkedFlaws).map((t) => `• 【卡點】${t}`);
+    appendMemoLine(tags);
+    setCheckedFlaws(new Set());
+  };
+
+  const handleAiGradeScratchpad = async (canvasDataUrl: string) => {
+    if (!activeEx || aiGrading) return;
+    setAiGrading(true);
+    setAiGradeError(null);
+    try {
+      const result = await gradeHandwritingWithAI(activeEx, canvasDataUrl, state.settings);
+      setAiGradeResult(result);
+    } catch (err) {
+      setAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
+    } finally {
+      setAiGrading(false);
+    }
+  };
 
   const compressAndAttachImage = async (file: File, targetId: string) => {
     const dataUrl = await compressImageFile(file, 960);
@@ -601,6 +656,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               {showScratchpad ? (
                 <ScratchpadCanvas
                   resetKey={activeEx.id}
+                  aiGrading={aiGrading}
+                  onRequestAiGrade={handleAiGradeScratchpad}
                   onToggleFullscreen={() => {
                     setShowScratchpad(false);
                     setScratchpadFullscreen(true);
@@ -623,6 +680,51 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   >
                     頁內展開
                   </button>
+                </div>
+              )}
+
+              {/* AI Handwriting Grade Feedback (when triggered from inline scratchpad) */}
+              {(aiGradeResult || aiGradeError) && (
+                <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
+                      <Sparkles className="w-4 h-4" />
+                      AI 手寫草稿批改{aiGradeResult ? `（${aiGradeResult.providerLabel}）` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiGradeResult(null);
+                        setAiGradeError(null);
+                      }}
+                      className="text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                    >
+                      關閉
+                    </button>
+                  </div>
+                  {aiGradeError ? (
+                    <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
+                  ) : (
+                    aiGradeResult && (
+                      <>
+                        <RichContent
+                          content={aiGradeResult.feedbackMarkdown}
+                          className="text-sm leading-relaxed"
+                        />
+                        {aiGradeResult.memoSuggestion && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              appendMemoLine([`• 【AI訂正】${aiGradeResult.memoSuggestion}`])
+                            }
+                            className="tap-scale inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-bold cursor-pointer"
+                          >
+                            📌 一鍵把這句防呆金句存進備忘
+                          </button>
+                        )}
+                      </>
+                    )
+                  )}
                 </div>
               )}
 
@@ -693,11 +795,52 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 {/* Independent Final Answer Check (does NOT affect hintLevel!) */}
                 <div className="rounded-xl border border-[var(--border)] overflow-hidden">
                   {answerRevealed ? (
-                    <div className="card-reveal p-4 bg-[var(--surface)] space-y-1.5">
-                      <div className="text-xs font-bold text-[var(--success)]">
-                        題目簡述與最終答案核對（核對答案不計入提示層數）
+                    <div className="card-reveal p-4 bg-[var(--surface)] space-y-3">
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-bold text-[var(--success)]">
+                          題目簡述與最終答案核對（核對答案不計入提示層數）
+                        </div>
+                        <RichContent content={activeEx.summaryAndAnswer} className="text-base" />
                       </div>
-                      <RichContent content={activeEx.summaryAndAnswer} className="text-base" />
+
+                      {/* Scheme C (Part A): 3-Second SOP Mistake Checklist */}
+                      <div className="pt-2.5 border-t border-[var(--border)] space-y-2">
+                        <div className="text-xs font-bold text-[var(--fg)]">
+                          ⚡ 3 秒免紅筆抓漏（有算錯才勾・一鍵存進防呆備忘）：
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            ...parseSopSteps(activeEx.hint3Sop, activeEx.hint4Trap),
+                            ...COMMON_ERROR_TAGS
+                          ].map((tag) => {
+                            const active = checkedFlaws.has(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => toggleFlawTag(tag)}
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-medium text-left transition cursor-pointer ${
+                                  active
+                                    ? 'bg-rose-500/15 border-rose-500 text-rose-700 dark:text-rose-300 font-bold'
+                                    : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)]'
+                                }`}
+                              >
+                                {active ? '✓ ' : '+ '}
+                                {tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {checkedFlaws.size > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleSaveCheckedFlaws}
+                            className="tap-scale inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                          >
+                            📌 將已勾選的 {checkedFlaws.size} 個卡點存入防呆備忘
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <button
@@ -1208,12 +1351,96 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 </div>
               )}
 
-              {answerRevealed && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35">
-                  <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mb-0.5">
-                    最終答案與簡述
+              {/* AI Handwriting Grade Feedback right inside Split Mode */}
+              {(aiGradeResult || aiGradeError) && (
+                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      AI 手寫批改{aiGradeResult ? `（${aiGradeResult.providerLabel}）` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiGradeResult(null);
+                        setAiGradeError(null);
+                      }}
+                      className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                    >
+                      關閉
+                    </button>
                   </div>
-                  <RichContent content={activeEx.summaryAndAnswer} className="text-xs sm:text-sm" />
+                  {aiGradeError ? (
+                    <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
+                  ) : (
+                    aiGradeResult && (
+                      <>
+                        <RichContent
+                          content={aiGradeResult.feedbackMarkdown}
+                          className="text-xs sm:text-sm leading-relaxed"
+                        />
+                        {aiGradeResult.memoSuggestion && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              appendMemoLine([`• 【AI訂正】${aiGradeResult.memoSuggestion}`])
+                            }
+                            className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            📌 存成防呆備忘
+                          </button>
+                        )}
+                      </>
+                    )
+                  )}
+                </div>
+              )}
+
+              {answerRevealed && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-2">
+                  <div>
+                    <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mb-0.5">
+                      最終答案與簡述
+                    </div>
+                    <RichContent content={activeEx.summaryAndAnswer} className="text-xs sm:text-sm" />
+                  </div>
+                  <div className="pt-2 border-t border-emerald-500/25 space-y-1.5">
+                    <div className="text-[11px] font-bold text-[var(--fg)]">
+                      ⚡ 3 秒抓漏（點選卡點存入備忘）：
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        ...parseSopSteps(activeEx.hint3Sop, activeEx.hint4Trap),
+                        ...COMMON_ERROR_TAGS
+                      ].map((tag) => {
+                        const active = checkedFlaws.has(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => toggleFlawTag(tag)}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] text-left cursor-pointer ${
+                              active
+                                ? 'bg-rose-500/15 border-rose-500 text-rose-700 dark:text-rose-300 font-bold'
+                                : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted)]'
+                            }`}
+                          >
+                            {active ? '✓ ' : '+ '}
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {checkedFlaws.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSaveCheckedFlaws}
+                        className="tap-scale px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        📌 存入 {checkedFlaws.size} 個卡點到備忘
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1228,6 +1455,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 resetKey={activeEx.id}
                 fillHeight
                 isFullscreen
+                aiGrading={aiGrading}
+                onRequestAiGrade={handleAiGradeScratchpad}
                 onToggleFullscreen={() => setScratchpadFullscreen(false)}
               />
             </div>
