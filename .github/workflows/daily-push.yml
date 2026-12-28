@@ -21,5 +21,10 @@ jobs:
           fi
           TARGET="${APP_URL%/}/api/cron-push"
           echo "Triggering $TARGET"
-          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$TARGET"
+          HTTP_CODE=$(curl -sS -o /tmp/cron_resp.txt -w "%{http_code}" -H "Authorization: Bearer $CRON_SECRET" "$TARGET")
+          cat /tmp/cron_resp.txt
           echo ""
+          echo "HTTP status: $HTTP_CODE"
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            exit 1
+          fi

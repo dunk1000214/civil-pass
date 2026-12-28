@@ -212,7 +212,8 @@ function parseJsonBoxes(rawText: string, defaultPageNum: number): DetectedQuesti
 async function callGeminiBatch(
   apiKey: string,
   pages: VisionPageInput[],
-  candidateLabels: string[]
+  candidateLabels: string[],
+  signal?: AbortSignal
 ): Promise<{ boxes: DetectedQuestionBox[]; modelUsed: string }> {
   const prompt = buildBatchPrompt(pages, candidateLabels);
   const parts: Record<string, unknown>[] = [{ text: prompt }];
@@ -227,11 +228,13 @@ async function callGeminiBatch(
     parts.push({ inlineData: { mimeType, data: base64 } });
   }
 
+  if (signal?.aborted) throw new Error('USER_ABORTED');
   const modelsToTry = await getCandidateGeminiModels(apiKey);
   let lastError = '找不到可用的 Gemini 視覺模型';
   let sawRateLimit = false;
 
   for (const model of modelsToTry.slice(0, 6)) {
+    if (signal?.aborted) throw new Error('USER_ABORTED');
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const genConfig: Record<string, unknown> = {
       temperature: 0.1,
@@ -242,14 +245,23 @@ async function callGeminiBatch(
       genConfig.thinkingConfig = { thinkingBudget: 0 };
     }
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: genConfig
-      })
-    });
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: genConfig
+        })
+      });
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        throw new Error('USER_ABORTED');
+      }
+      throw err;
+    }
 
     if (res.status === 404) {
       lastError = `模型 ${model} 不可用`;
@@ -304,7 +316,8 @@ async function callOpenAICompatibleVision(
   providerLabel: string,
   pages: VisionPageInput[],
   candidateLabels: string[],
-  extraHeaders: Record<string, string> = {}
+  extraHeaders: Record<string, string> = {},
+  signal?: AbortSignal
 ): Promise<{ boxes: DetectedQuestionBox[]; modelUsed: string }> {
   const prompt = buildBatchPrompt(pages, candidateLabels);
   const content: Record<string, unknown>[] = [{ type: 'text', text: prompt }];
@@ -322,20 +335,30 @@ async function callOpenAICompatibleVision(
   let sawRateLimit = false;
 
   for (const model of models) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        ...extraHeaders
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        max_tokens: 1200,
-        messages: [{ role: 'user', content }]
-      })
-    });
+    if (signal?.aborted) throw new Error('USER_ABORTED');
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          ...extraHeaders
+        },
+        signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          max_tokens: 1200,
+          messages: [{ role: 'user', content }]
+        })
+      });
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        throw new Error('USER_ABORTED');
+      }
+      throw err;
+    }
 
     if (res.status === 401 || res.status === 403) {
       throw new Error(`${providerLabel} API Key 無效或無權限 (${res.status})`);
@@ -376,7 +399,8 @@ async function callOpenAICompatibleVision(
 export async function detectQuestionsBatch(
   config: VisionRequestConfig,
   pages: VisionPageInput[],
-  candidateLabels: string[]
+  candidateLabels: string[],
+  signal?: AbortSignal
 ): Promise<{ boxes: DetectedQuestionBox[]; modelUsed: string }> {
   const key = config.apiKey.trim();
   if (!key) {
@@ -391,7 +415,9 @@ export async function detectQuestionsBatch(
       GROQ_VISION_MODELS,
       'Groq',
       pages,
-      candidateLabels
+      candidateLabels,
+      {},
+      signal
     );
   }
 
@@ -406,11 +432,12 @@ export async function detectQuestionsBatch(
       {
         'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://civil-pass.vercel.app',
         'X-Title': 'CivilPass'
-      }
+      },
+      signal
     );
   }
 
-  return callGeminiBatch(key, pages, candidateLabels);
+  return callGeminiBatch(key, pages, candidateLabels, signal);
 }
 
 /**

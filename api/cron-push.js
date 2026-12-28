@@ -87,42 +87,60 @@ function computeHoursPerSubject(state, todayISO) {
 }
 
 export default async function handler(req, res) {
-  const cronSecret = (process.env.CRON_SECRET || '').trim();
-  const authHeader = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-  const querySecret = String(req.query?.secret || '').trim();
+  try {
+    const cronSecret = (process.env.CRON_SECRET || '').trim();
+    const authHeader = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    const querySecret = String(req.query?.secret || '').trim();
 
-  if (cronSecret && authHeader !== cronSecret && querySecret !== cronSecret) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
+    if (cronSecret && authHeader !== cronSecret && querySecret !== cronSecret) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
 
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = (process.env.VAPID_SUBJECT || 'mailto:civilpass@example.com').trim();
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+    const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
+    const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+    const subject = (process.env.VAPID_SUBJECT || 'mailto:civilpass@example.com').trim();
 
-  if (!supabaseUrl || !serviceKey || !publicKey || !privateKey) {
-    return res.status(503).json({
-      error: '缺少環境變數（SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY）'
+    if (!supabaseUrl || !serviceKey || !publicKey || !privateKey) {
+      return res.status(503).json({
+        error:
+          '缺少環境變數（SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY）'
+      });
+    }
+
+    webpush.setVapidDetails(subject, publicKey, privateKey);
+
+    // Support both legacy JWT service_role keys and new Supabase sb_secret_ keys
+    const isNewSecretKey = serviceKey.startsWith('sb_secret_');
+    const supabase = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      ...(isNewSecretKey
+        ? {
+            global: {
+              fetch: (url, options = {}) => {
+                const headers = new Headers(options.headers || {});
+                headers.set('apikey', serviceKey);
+                headers.delete('Authorization');
+                headers.delete('authorization');
+                return fetch(url, { ...options, headers });
+              }
+            }
+          }
+        : {})
     });
-  }
 
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  const supabase = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
+    const force = req.query?.force === '1';
+    const tw = getTaiwanNow();
 
-  const force = req.query?.force === '1';
-  const tw = getTaiwanNow();
+    const { data: subs, error: subErr } = await supabase
+      .from('civil_pass_push_subs')
+      .select('*')
+      .eq('enabled', true);
 
-  const { data: subs, error: subErr } = await supabase
-    .from('civil_pass_push_subs')
-    .select('*')
-    .eq('enabled', true);
-
-  if (subErr) {
-    return res.status(500).json({ error: subErr.message });
-  }
+    if (subErr) {
+      return res.status(500).json({ error: `Supabase query failed: ${subErr.message}` });
+    }
 
   let sent = 0;
   let skippedDone = 0;
@@ -219,12 +237,17 @@ export default async function handler(req, res) {
     }
   }
 
-  return res.status(200).json({
-    ok: true,
-    twTime: `${tw.todayISO} ${tw.hhmm}`,
-    sent,
-    skippedDone,
-    skippedWindow,
-    removed
-  });
+    return res.status(200).json({
+      ok: true,
+      twTime: `${tw.todayISO} ${tw.hhmm}`,
+      sent,
+      skippedDone,
+      skippedWindow,
+      removed
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : String(err)
+    });
+  }
 }

@@ -11,6 +11,8 @@ import {
   KeyRound,
   Layers,
   Loader2,
+  Maximize2,
+  Minimize2,
   Plus,
   Scissors,
   Sparkles,
@@ -153,7 +155,9 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [rangeEnd, setRangeEnd] = useState<number>(12);
   const [skipUnmatched, setSkipUnmatched] = useState<boolean>(true);
   const [autoSaveOnBatch, setAutoSaveOnBatch] = useState<boolean>(true);
+  const [minimized, setMinimized] = useState<boolean>(false);
   const abortBatchRef = useRef<boolean>(false);
+  const batchAbortControllerRef = useRef<AbortController | null>(null);
 
   // Import state
   const [importing, setImporting] = useState<boolean>(false);
@@ -482,10 +486,33 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     return null;
   };
 
+  const sleepAbortable = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error('USER_ABORTED'));
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        window.clearTimeout(timer);
+        reject(new Error('USER_ABORTED'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+
+  const handleStopAiScan = () => {
+    abortBatchRef.current = true;
+    batchAbortControllerRef.current?.abort();
+  };
+
   const scanPagesChunk = async (
     pageNums: number[],
     activeKey: string,
-    autoSaveMatched = false
+    autoSaveMatched = false,
+    signal?: AbortSignal
   ): Promise<{ found: number; matched: number; autoSaved: number; modelUsed: string }> => {
     if (!pdfDoc || pageNums.length === 0) {
       return { found: 0, matched: 0, autoSaved: 0, modelUsed: '' };
@@ -493,8 +520,10 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     // Render SEQUENTIALLY (1 page at a time, NOT Promise.all) to keep iOS Safari GPU RAM tiny!
     const pageInputs: VisionPageInput[] = [];
     for (const p of pageNums) {
+      if (signal?.aborted) throw new Error('USER_ABORTED');
       pageInputs.push(await renderPageForAi(pdfDoc, p));
     }
+    if (signal?.aborted) throw new Error('USER_ABORTED');
     const candidateLabels = matchPool.map((e) => e.exampleLabel);
 
     let result;
@@ -502,21 +531,25 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       result = await detectQuestionsBatch(
         { provider, apiKey: activeKey },
         pageInputs,
-        candidateLabels
+        candidateLabels,
+        signal
       );
     } catch (err) {
       if (err instanceof Error && err.message === 'RATE_LIMIT') {
-        setAiStatus(`觸發免費額度節流，自動等待 6 秒後重試...`);
-        await new Promise((r) => setTimeout(r, 6000));
+        setAiStatus(`觸發免費額度節流，自動等待 6 秒後重試（可按停止立刻取消）...`);
+        await sleepAbortable(6000, signal);
         result = await detectQuestionsBatch(
           { provider, apiKey: activeKey },
           pageInputs,
-          candidateLabels
+          candidateLabels,
+          signal
         );
       } else {
         throw err;
       }
     }
+
+    if (signal?.aborted) throw new Error('USER_ABORTED');
 
     const pageSet = new Set(pageNums);
     let matchedCount = 0;
@@ -587,11 +620,19 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       return;
     }
     ensureProviderSaved();
+    const controller = new AbortController();
+    batchAbortControllerRef.current = controller;
+    abortBatchRef.current = false;
     setAiBusy(true);
     setAiError('');
     setAiStatus(`✨ 正在用 ${AI_PROVIDER_META[provider].short} 極速辨識第 ${pageNum} 頁...`);
     try {
-      const { found, matched, modelUsed } = await scanPagesChunk([pageNum], activeApiKey, false);
+      const { found, matched, modelUsed } = await scanPagesChunk(
+        [pageNum],
+        activeApiKey,
+        false,
+        controller.signal
+      );
       setAiStatus(
         found > 0
           ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、配對 ${matched} 題！`
@@ -599,13 +640,18 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'AI 辨識失敗';
-      setAiError(
-        msg === 'RATE_LIMIT'
-          ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限！建議點上方「AI 引擎設定」改切 Groq（免費 1,000 次/天）或改用「手動拉框」。`
-          : msg
-      );
-      setAiStatus('');
+      if (msg === 'USER_ABORTED') {
+        setAiStatus('已立即停止本頁辨識。');
+      } else {
+        setAiError(
+          msg === 'RATE_LIMIT'
+            ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限！建議點上方「AI 引擎設定」改切 Groq（免費 1,000 次/天）或改用「手動拉框」。`
+            : msg
+        );
+        setAiStatus('');
+      }
     } finally {
+      batchAbortControllerRef.current = null;
       setAiBusy(false);
     }
   };
@@ -623,6 +669,8 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     const end = Math.max(start, Math.min(numPages, rangeEnd));
     const chunkSize = AI_PROVIDER_META[provider].batchSize;
 
+    const controller = new AbortController();
+    batchAbortControllerRef.current = controller;
     abortBatchRef.current = false;
     setAiBusy(true);
     setAiError('');
@@ -633,12 +681,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
 
     try {
       for (let p = start; p <= end; p += chunkSize) {
-        if (abortBatchRef.current) {
-          setAiStatus(
-            autoSaveOnBatch
-              ? `已停止（已掃至第 ${lastCompletedPage} 頁）：共自動存入 ${totalAutoSaved} 題！下次點批次掃描會從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
-              : `已停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`
-          );
+        if (abortBatchRef.current || controller.signal.aborted) {
           break;
         }
         const chunk: number[] = [];
@@ -649,7 +692,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             ? `🚀 ${AI_PROVIDER_META[provider].short} 低記憶體打包掃描第 ${chunk[0]}～${chunkLast} / ${end} 頁${autoSaveOnBatch ? `（已即時存檔 ${totalAutoSaved} 題）` : `（已配對 ${totalMatched} 題）`}...`
             : `🚀 ${AI_PROVIDER_META[provider].short} 掃描第 ${chunk[0]} / ${end} 頁${autoSaveOnBatch ? `（已即時存檔 ${totalAutoSaved} 題）` : `（已配對 ${totalMatched} 題）`}...`
         );
-        const res = await scanPagesChunk(chunk, activeApiKey, autoSaveOnBatch);
+        const res = await scanPagesChunk(chunk, activeApiKey, autoSaveOnBatch, controller.signal);
         totalFound += res.found;
         totalMatched += res.matched;
         totalAutoSaved += res.autoSaved;
@@ -659,10 +702,16 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
           setRangeStart(chunkLast + 1);
         }
         if (p + chunkSize <= end && !abortBatchRef.current) {
-          await new Promise((r) => setTimeout(r, 350));
+          await sleepAbortable(350, controller.signal);
         }
       }
-      if (!abortBatchRef.current) {
+      if (abortBatchRef.current || controller.signal.aborted) {
+        setAiStatus(
+          autoSaveOnBatch
+            ? `已立即停止（已掃至第 ${lastCompletedPage} 頁）：共自動存入 ${totalAutoSaved} 題！下次點批次掃描會從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
+            : `已立即停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`
+        );
+      } else {
         setAiStatus(
           autoSaveOnBatch
             ? `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，其中 ${totalAutoSaved} 題已自動裁切入庫並同步雲端！`
@@ -671,14 +720,23 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '批次辨識中斷';
-      const savedNote =
-        totalAutoSaved > 0 ? `（前面已自動存檔 ${totalAutoSaved} 題，不會遺失！）` : '';
-      setAiError(
-        msg === 'RATE_LIMIT'
-          ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限${savedNote} 建議切 Groq 或稍後從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
-          : `${msg}${savedNote}`
-      );
+      if (msg === 'USER_ABORTED') {
+        setAiStatus(
+          autoSaveOnBatch
+            ? `已立即停止（已掃至第 ${lastCompletedPage} 頁）：前面已自動存入 ${totalAutoSaved} 題皆已保留！`
+            : `已立即停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`
+        );
+      } else {
+        const savedNote =
+          totalAutoSaved > 0 ? `（前面已自動存檔 ${totalAutoSaved} 題，不會遺失！）` : '';
+        setAiError(
+          msg === 'RATE_LIMIT'
+            ? `${AI_PROVIDER_META[provider].short} 免費額度已達上限${savedNote} 建議切 Groq 或稍後從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
+            : `${msg}${savedNote}`
+        );
+      }
     } finally {
+      batchAbortControllerRef.current = null;
       setPageNum(lastCompletedPage);
       setAiBusy(false);
     }
@@ -867,6 +925,43 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const pageBoxes = boxes.filter((b) => b.pageNum === pageNum);
   const readyCount = boxes.filter((b) => b.targetExampleId && b.targetExampleId !== '').length;
 
+  if (minimized) {
+    return (
+      <div className="fixed bottom-20 md:bottom-5 left-4 right-4 sm:right-auto z-50 flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--primary)] text-[var(--primary-fg)] shadow-xl border border-white/15 max-w-md">
+        {aiBusy ? (
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+        ) : (
+          <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-bold truncate">
+            {aiBusy ? 'PDF AI 背景掃描中…' : 'PDF 切題視窗已縮小'}
+          </div>
+          {aiStatus && (
+            <div className="text-[11px] opacity-85 truncate">{aiStatus}</div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          className="tap-scale shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-bold cursor-pointer"
+        >
+          <Maximize2 className="w-3.5 h-3.5" /> 展開
+        </button>
+        {aiBusy && (
+          <button
+            type="button"
+            onClick={handleStopAiScan}
+            className="tap-scale shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold cursor-pointer"
+            title="立即停止掃描"
+          >
+            <Square className="w-3 h-3 fill-current" /> 停
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4">
       <div className="w-full max-w-6xl h-[94vh] rounded-2xl bg-[var(--card)] border border-[var(--border)] flex flex-col overflow-hidden shadow-2xl">
@@ -914,8 +1009,34 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
               {activeApiKey ? ' ✓' : ' 設定'}
             </button>
 
+            {pdfDoc && (
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--fg)] cursor-pointer"
+                title="縮小到背景繼續掃描，可先回去刷題"
+              >
+                <Minimize2 className="w-3.5 h-3.5" /> 縮小
+              </button>
+            )}
+
             <button
-              onClick={onClose}
+              onClick={() => {
+                if (aiBusy) {
+                  if (
+                    window.confirm(
+                      'AI 正在掃描中！按「確定」會停止並關閉視窗；若想讓它繼續跑，請按「取消」並點旁邊的「縮小」。'
+                    )
+                  ) {
+                    handleStopAiScan();
+                    setMinimized(false);
+                    onClose();
+                  }
+                  return;
+                }
+                setMinimized(false);
+                onClose();
+              }}
               className="p-2 rounded-xl text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--card)] cursor-pointer"
               aria-label="關閉"
             >
@@ -1116,14 +1237,22 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <button
-                      onClick={() => {
-                        abortBatchRef.current = true;
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--error)] text-white text-xs font-semibold cursor-pointer"
-                    >
-                      <Square className="w-3.5 h-3.5 fill-current" /> 停止掃描
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleStopAiScan}
+                        className="tap-scale inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--error)] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current" /> 立即停止
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMinimized(true)}
+                        className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--primary)] text-[var(--primary)] text-xs font-semibold cursor-pointer"
+                      >
+                        <Minimize2 className="w-3.5 h-3.5" /> 縮小背景掃
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
