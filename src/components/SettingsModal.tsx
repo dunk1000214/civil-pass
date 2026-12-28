@@ -201,8 +201,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4 overflow-y-auto overflow-x-hidden">
+      <div className="w-full max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border border-[var(--border)] p-5 space-y-4 safe-bottom">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold">個人設定</h3>
           <button
@@ -213,7 +213,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-3.5">
+        <div className="space-y-3.5 min-w-0">
           {/* Theme Switch */}
           <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
             <span className="text-sm font-medium">深夜護眼主題</span>
@@ -243,14 +243,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs text-[var(--muted)] mb-1">目標土木技師考期</label>
               <input
                 type="date"
                 value={examDate}
                 onChange={(e) => setExamDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
+                className="w-full max-w-full min-w-0 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)]"
               />
             </div>
             <div>
@@ -353,7 +353,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-sm font-semibold">
-                <Bell className="w-4 h-4 text-[var(--primary)]" /> 手機推播通知（不佔行事曆）
+                <Bell className="w-4 h-4 text-[var(--primary)]" /> 手機推播通知
               </div>
               {pushSubscribed && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
