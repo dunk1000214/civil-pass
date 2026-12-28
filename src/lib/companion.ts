@@ -133,8 +133,7 @@ export const COMPANION_STAGES: CompanionStageDef[] = [
     wolfSprite: '/companions/wolf_1.webp',
     knightName: '小龍蛋獸',
     knightTag: '覺醒皇家紋章的幼龍',
-    knightSprite: '/companions/knight_0.webp',
-    knightArtPending: true
+    knightSprite: '/companions/knight_1.webp'
   },
   {
     stage: 2,
@@ -145,8 +144,7 @@ export const COMPANION_STAGES: CompanionStageDef[] = [
     wolfSprite: '/companions/wolf_2.webp',
     knightName: '見習龍騎獸',
     knightTag: '握緊第一把光能短槍',
-    knightSprite: '/companions/knight_5.webp',
-    knightArtPending: true
+    knightSprite: '/companions/knight_2.webp'
   },
   {
     stage: 3,
@@ -157,8 +155,7 @@ export const COMPANION_STAGES: CompanionStageDef[] = [
     wolfSprite: '/companions/wolf_3.webp',
     knightName: '鋼鎧龍戰士',
     knightTag: '披上鋼結構輕甲的先鋒',
-    knightSprite: '/companions/knight_5.webp',
-    knightArtPending: true
+    knightSprite: '/companions/knight_3.webp'
   },
   {
     stage: 4,
@@ -169,8 +166,7 @@ export const COMPANION_STAGES: CompanionStageDef[] = [
     wolfSprite: '/companions/wolf_4.webp',
     knightName: '蒼穹龍騎士',
     knightTag: '展開鋼翼橫掃後段魔王章',
-    knightSprite: '/companions/knight_5.webp',
-    knightArtPending: true
+    knightSprite: '/companions/knight_4.webp'
   },
   {
     stage: 5,

@@ -250,12 +250,6 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
           </button>
         </div>
 
-        {route === 'knight' && (
-          <div className="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-700 dark:text-sky-300 leading-relaxed">
-            💡 「皇家聖騎」目前已上線黃金數碼蛋與究極體聖騎像素圖；幼年期～完全體 4 張專屬像素將於下一次更新補齊！
-          </div>
-        )}
-
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {COMPANION_STAGES.map((st) => {
             const unlocked = currentStage >= st.stage;
