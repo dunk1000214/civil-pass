@@ -1,4 +1,6 @@
-import webpush from 'web-push';
+import * as webpushModule from 'web-push';
+
+const webpush = webpushModule.default || webpushModule;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

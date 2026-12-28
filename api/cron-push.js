@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
-import webpush from 'web-push';
+import * as webpushModule from 'web-push';
+
+const webpush = webpushModule.default || webpushModule;
 
 function getTaiwanNow() {
   const now = new Date();
