@@ -11,6 +11,25 @@ export interface ParsedNotebookResult {
   examples: BlindExample[];
 }
 
+export function stripNotebookCitations(input: string): string {
+  let text = String(input || '');
+  // 1. Strip Gemini / NotebookLM [cite: 78, 88, 93], [cite_start], [cite_end], ［cite: ...］
+  text = text.replace(
+    /[ \t]*[\[［]\s*cite(?:_start|_end|\s*[:：][^\n\]］]*)?\s*[\]］]/gi,
+    ''
+  );
+  // 2. Strip numeric citations like [1], [11-14], [3, 13, 17] without touching \sqrt[3]{...} or links
+  text = text.replace(
+    /(?<!\\sqrt)(?<!\\)[ \t]*[\[［]\s*\d+(?:\s*[-–—,，]\s*\d+)*\s*[\]］](?!\()/g,
+    ''
+  );
+  // Clean up any leftover blank lines or trailing spaces before Chinese punctuation
+  text = text
+    .replace(/[ \t]+([。，、；：！？）)])/g, '$1')
+    .replace(/\n{3,}/g, '\n\n');
+  return text;
+}
+
 export function convertRawToObsidianMd(rawText: string): string {
   let text = String(rawText || '').replace(/\r\n/g, '\n').trim();
   if (!text) return '';
@@ -33,11 +52,7 @@ export function convertRawToObsidianMd(rawText: string): string {
     return `$${inner.trim()}$`;
   });
 
-  // Strip NotebookLM source citations like [1], [11-14], [3, 13, 17] without touching \sqrt[3]{...} or links
-  text = text.replace(
-    /(?<!\\sqrt)(?<!\\)[ \t]*[\[［]\s*\d+(?:\s*[-–—,，]\s*\d+)*\s*[\]］](?!\()/g,
-    ''
-  );
+  text = stripNotebookCitations(text);
 
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }

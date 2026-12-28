@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import katex from 'katex';
+import { stripNotebookCitations } from '../lib/parser';
 
 interface RichContentProps {
   content: string;
@@ -58,10 +59,12 @@ function renderMathAndText(text: string): string {
 
 function renderMarkdownWithCallouts(raw: string): string {
   if (!raw) return '';
-  // Normalize any uncleaned \\(...\\) or \\[...\\]
-  const normalized = String(raw)
-    .replace(/\\\\?\[([\s\S]*?)\\\\?\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
-    .replace(/\\\\?\(([\s\S]*?)\\\\?\)/g, (_, inner: string) => `$${inner.trim()}$`);
+  // Normalize any uncleaned \\(...\\) or \\[...\\] and strip NotebookLM [cite: ...] tags
+  const normalized = stripNotebookCitations(
+    String(raw)
+      .replace(/\\\\?\[([\s\S]*?)\\\\?\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
+      .replace(/\\\\?\(([\s\S]*?)\\\\?\)/g, (_, inner: string) => `$${inner.trim()}$`)
+  );
 
   const lines = normalized.split('\n');
   let html = '';

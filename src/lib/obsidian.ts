@@ -1,6 +1,7 @@
 import { CARD_TYPE_META, getSubjectById } from '../data/subjects';
 import { StudyCard } from '../types';
 import { todayISO } from './date';
+import { stripNotebookCitations } from './parser';
 
 export function buildObsidianNewUrl(
   title: string,
@@ -16,7 +17,7 @@ export function buildObsidianNewUrl(
   const params = new URLSearchParams();
   if (cleanVault) params.set('vault', cleanVault);
   params.set('file', filePath);
-  params.set('content', markdown);
+  params.set('content', stripNotebookCitations(markdown));
   return `obsidian://new?${params.toString()}`;
 }
 
@@ -26,9 +27,10 @@ export function triggerObsidianWrite(
   vault?: string,
   folder?: string
 ): { mode: 'direct' | 'clipboard_fallback' } {
-  const url = buildObsidianNewUrl(title, markdown, vault, folder);
+  const cleanMd = stripNotebookCitations(markdown);
+  const url = buildObsidianNewUrl(title, cleanMd, vault, folder);
   if (url.length > 12000) {
-    navigator.clipboard?.writeText(markdown).catch(() => {});
+    navigator.clipboard?.writeText(cleanMd).catch(() => {});
     const shortUrl = buildObsidianNewUrl(title, '', vault, folder);
     window.location.href = shortUrl;
     return { mode: 'clipboard_fallback' };
@@ -54,6 +56,8 @@ export function exportCardsToObsidianMd(cards: StudyCard[]): string {
     .map((c) => {
       const sub = getSubjectById(c.subjectId);
       const t = CARD_TYPE_META[c.type]?.label || c.type;
+      const cleanFront = stripNotebookCitations(c.front);
+      const cleanBack = stripNotebookCitations(c.back);
       const meta = [
         `> 科目：${sub.name} ｜ 類型：${t}`,
         c.sourceRef ? `> 來源：${c.sourceRef}` : '',
@@ -62,7 +66,7 @@ export function exportCardsToObsidianMd(cards: StudyCard[]): string {
       ]
         .filter(Boolean)
         .join('\n');
-      return `## ${c.front.split('\n')[0]}\n\n${meta}\n\n${c.front}\n\n### 解答 / SOP\n\n${c.back}\n`;
+      return `## ${cleanFront.split('\n')[0]}\n\n${meta}\n\n${cleanFront}\n\n### 解答 / SOP\n\n${cleanBack}\n`;
     })
     .join('\n---\n\n');
   return header + body;
