@@ -166,8 +166,116 @@ export function buildStarterQuickWinCards(today: string): StudyCard[] {
       sourceRef: '內建高頻包｜逆打工法',
       ...base
     },
+    {
+      id: 'qw_con_19',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜混凝土品管】預拌混凝土進場「坍度試驗」、「氯離子含量限值」與「抗壓試體合格判定」核心規定（CNS 3090）？',
+      back: '1. **氯離子含量限值**（防止鋼筋鏽蝕）：一般鋼筋混凝土 $\\le 0.15\\text{ kg/m}^3$（舊規 $0.3$，現行 CNS 3090 已全面加嚴為 $0.15\\text{ kg/m}^3$；預力混凝土同為 $\\le 0.15\\text{ kg/m}^3$）。\n2. **取樣頻率**：每日、每 $100\\text{ m}^3$（或每 $500\\text{ m}^2$ 樓板／牆）至少取樣 1 組。\n3. **抗壓強度合格雙條件（必背！）**：\n   - 任連續 **3 組**強度平均值 $\\ge f\'_c$\n   - 任單組強度不得低於 $f\'_c - 35\\text{ kgf/cm}^2$（若 $f\'_c > 350$ 則不得低於 $0.90 f\'_c$）。',
+      sourceRef: '內建高頻包｜混凝土品管',
+      ...base
+    },
+    {
+      id: 'qw_con_20',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜鋼筋工程】鋼筋「搭接位置原則」、「續接器（SA 級）」與「混凝土保護層」現場查驗重點？',
+      back: '1. **搭接與續接位置**：應避開**最大彎矩與塑性鉸區**（梁下層筋避開跨中、上層筋避開支承端；柱主筋盡量接於柱中段），且同一斷面搭接數原則不超過 **50%**（應錯開配置）。\n2. **續接器（SA 級）**：用於大號數鋼筋（通常 #8 以上）減少鋼筋擁擠；須檢核牙距密合度、扭力值並抽樣作**抗拉與反覆加載試驗**。\n3. **保護層功能**：防鋼筋鏽蝕、提供防火隔熱與握裹力；基礎直接接觸土壤通常 **7.5 cm**、梁柱箍筋外緣通常 **4.0 cm**，須以水泥墊塊或塑膠間隔器確實固定。',
+      sourceRef: '內建高頻包｜鋼筋工程',
+      ...base
+    },
+    {
+      id: 'qw_con_21',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜模板支撐】混凝土模板「側壓力」受哪些因素影響？何時可以「拆模」？',
+      back: '• **影響側壓力 4 大因子**：\n  1. **澆置速率（$R$）**：越快側壓力越大。\n  2. **混凝土溫度（$T$）**：溫度越低初凝越慢 → 液態高度越大 → 側壓力越大。\n  3. **坍度與外加劑**：高坍度或加緩凝劑／飛灰爐石會增大側壓力。\n  4. **搗實深度與模板幾何**。\n• **拆模原則**：\n  - **非承重側模**（柱側、梁側、牆側）：混凝土達足免受拆模損傷強度（一般約 1～2 天）即可拆。\n  - **承重底模**（梁底、樓板底）：須達設計強度一定比例（通常 75%～85% 以上，大跨徑須達 100%）並視需要保留**回撐（Reshoring）**。',
+      sourceRef: '內建高頻包｜模板支撐',
+      ...base
+    },
+    {
+      id: 'qw_con_22',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜混凝土缺陷】混凝土「泌水 (Bleeding)」與「析離 (Segregation)」的成因、危害與防治方法？',
+      back: '• **泌水（Bleeding）**：固體顆粒沉降、水分浮升至表面。\n  - 危害：表面水膠比過高起粉、耐磨性差、鋼筋下方形成水囊降低握裹力。\n  - 防治：降低水膠比、提高細骨材／膠結材細度、適量摻輸氣劑或飛灰矽灰。\n• **析離（Segregation）**：粗骨材與水泥砂漿分離不均勻。\n  - 危害：產生蜂窩、強度不均、滲水。\n  - 防治：嚴控自由傾落高度（$< 1.5\\text{ m}$，超過須用滑槽或軟管）、勿用振動棒橫向趕料、避免過度振動與坍度過大。',
+      sourceRef: '內建高頻包｜混凝土施工',
+      ...base
+    },
+    {
+      id: 'qw_con_23',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜深開挖支撐】開挖「水平內支撐（型鋼＋預壓）」與「地錨外支撐」優缺點比較？為何內支撐要施加「預壓」？',
+      back: '• **水平內支撐（H 型鋼）**：不侵入鄰地、剛度穩定可靠；缺點是開挖區內布滿橫撐，**嚴重妨礙挖土機出土與吊裝**。\n• **地錨外支撐（Tie-back）**：開挖區內**完全無障礙、出土與結構施工超快**；缺點是**須取得鄰地使用同意**、軟弱黏土錨碇力差、有切斷鄰近管線風險。\n• **內支撐施加預壓（油壓千斤頂）目的**：\n  1. 消除型鋼接頭間隙與密合度不足。\n  2. 預先壓縮支撐彈性縮短量，**大幅減小擋土壁側向變位與鄰房沉陷**。',
+      sourceRef: '內建高頻包｜擋土支撐',
+      ...base
+    },
+    {
+      id: 'qw_con_24',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜鄰房保護】「管冪工法 (Pipe Roofing)」與「微型樁 (Micro-pile)」在軟弱土層與鄰房保護的施工原理與應用？',
+      back: '• **管冪工法（Pipe Roofing）**：\n  - 原理：在隧道或地下道開挖輪廓外圍，以水平推進機打入一排緊密排列之鋼管（並灌漿固結），形成「**剛性鋼管保護傘**」承受上方覆土與交通荷載，再於傘下安全開挖。\n  - 適用：淺覆土穿越鐵路、高速公路、重要建築物下方。\n• **微型樁（Micro-pile）**：\n  - 原理：小口徑（10～30 cm）鑽孔置入高強度鋼管／鋼筋並加壓灌漿。\n  - 適用：狹小空間或既有建物室內**基礎補強（托底 Underpinning）**、邊坡穩定、抗浮抗拔。',
+      sourceRef: '內建高頻包｜特殊輔助工法',
+      ...base
+    },
+    {
+      id: 'qw_con_25',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜鋼構防蝕防火】鋼結構「表面除鏽等級 (Sa 2.5)」、「防蝕塗裝系統」與「防火被覆」施工查驗重點？',
+      back: '1. **除鏽前處理**：高防蝕要求（如橋梁／海風區）須達 **Sa 2.5（近白級噴砂除鏽）**，徹底去除鏽皮與油污並產生適當粗糙度增加附著力。\n2. **防蝕塗裝**：採「**底漆（富鋅漆提供陰極防蝕）＋中塗（環氧樹脂阻隔水氣）＋面漆（優麗漆 PU 抗紫外線耐候）**」，查驗**乾膜厚度（DFT）**與附著力。\n3. **防火被覆**：噴塗防火泥或包覆防火板，確保鋼材在火災高溫（約 $550^\\circ\\text{C}$ 強度驟降）前維持足夠防火時效，查驗厚度與密實度（不得在未除鏽油污面上噴塗）。',
+      sourceRef: '內建高頻包｜鋼構塗裝防火',
+      ...base
+    },
+    {
+      id: 'qw_con_26',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜橋梁預鑄】「預鑄節塊懸臂工法」與「場鑄節塊懸臂工法」比較？預鑄節塊接合面為何要有「剪力鍵」與「環氧樹脂」？',
+      back: '• **預鑄節塊懸臂**：於預鑄廠採「**長線法或短線疊鑄法**」預鑄，現場以吊裝工作車快速拼裝 → **工期極短、混凝土品管最佳、乾縮潛變已先完成大半**；缺點是重型運輸吊裝成本高、接縫無連續鋼筋。\n• **剪力鍵（Shear Keys）**：提供接合面精準對位並傳遞**節塊間剪力**。\n• **環氧樹脂（Epoxy）**：塗佈於接縫面兼具**防水防鏽（保護鋼腱）、潤滑對位、均勻傳遞壓應力**三大功能（須在開放時間內施加臨時預力壓密擠出多餘樹脂）。',
+      sourceRef: '內建高頻包｜預鑄橋梁',
+      ...base
+    },
+    {
+      id: 'qw_con_27',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜隧道災變】山岳隧道遭遇「異常湧水」與「抽坍（坍方）」時，應採取哪些預防與緊急搶修對策？',
+      back: '• **湧水預防與處理**：\n  1. **超前地質鑽探（TSP／水平探孔）**：提早掌握斷層破碎帶與高壓水囊。\n  2. **超前排水導坑／洩水孔**：釋放水壓避免突水衝擊。\n  3. **超前止水灌漿（LW／水泥水玻璃）**：在開挖面前方形成止水帷幕。\n• **抽坍搶修 SOP**：\n  1. 立即撤離人員並封閉危險面，**噴凝土封閉坍方坡面**防擴大。\n  2. 打設**管冪／先撐鋼管（Forepoling）**與密排鋼支保加固拱頂。\n  3. 坍方空洞以低強度控制性材料（CLSM）或輕質發泡砂漿回填密實，採**短進尺、分階開挖**緩慢通過。',
+      sourceRef: '內建高頻包｜隧道防災',
+      ...base
+    },
+    {
+      id: 'qw_con_28',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜土方壓實】路基土方「壓實度檢驗」常用哪些方法？最佳含水量（OMC）與現場滾壓機具如何選擇？',
+      back: '• **壓實度定義**：$R = \\frac{\\gamma_{d,\\text{現場}}}{\\gamma_{d,\\max\\text{（室內夯實）}}} \\times 100\\%$（路基通常要求 $\\ge 95\\%$）。\n• **現場工地密度試驗**：\n  1. **砂錐法（Sand Cone）**：最經典標準、利用標準砂測挖坑體積。\n  2. **核子密度儀**：快速非破壞、可直接讀濕密度與含水量（但須定期校正）。\n  3. **橡皮膜法（水袋法）**。\n• **機具選擇**：**黏性土**用**羊腳滾壓機（揉壓）**；**砂礫非凝聚性土**用**振動滾壓機**；含水量須控制在 OMC 附近，太乾難壓密、太濕會產生海綿彈跳（Pumping）。',
+      sourceRef: '內建高頻包｜土方壓實',
+      ...base
+    },
+    {
+      id: 'qw_con_29',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜品質管理】台灣公共工程「三級品管制度」各層級主體與職責為何？「停留點（Hold Point）」是什麼？',
+      back: '1. **第一級（品質管制 QC）— 承攬廠商**：建立品質計畫、品管人員落實**自主檢查**與材料檢試驗。\n2. **第二級（品質保證 QA）— 監造單位**：建立監造計畫、審查廠商計畫、執行現場**抽查與檢驗停留點查驗**。\n3. **第三級（品質查核）— 主管機關／工程會**：成立施工查核小組，不定期赴工地查核品質文件與實體施工缺失。\n• **檢驗停留點（Hold Point）**：影響結構安全或隱蔽工程之關鍵節點（如鋼筋綁紮完成封模前、連續壁槽底清淤完成），**未經監造抽查合格簽認，嚴禁進行下一道工序**！',
+      sourceRef: '內建高頻包｜三級品管',
+      ...base
+    },
+    {
+      id: 'qw_con_30',
+      subjectId: 'construction',
+      type: 'quick_win',
+      front: '【施工法｜工地安衛】營造工地 4 大職災（墜落、倒塌崩塌、感電、局限空間缺氧）的核心防災設施與法規重點？',
+      back: '1. **墜落（佔比最高）**：高度 $\\ge 2\\text{ m}$ 須設護欄、護蓋、安全網或配戴**背負式安全帶＋安全母索**；開口部須加設防墜護蓋並固定。\n2. **倒塌崩塌**：開挖深度 $\\ge 1.5\\text{ m}$ 須設擋土支撐並指派**擋土支撐作業主管**；模板支撐高度 $\\ge 7\\text{ m}$ 且面積 $\\ge 330\\text{ m}^2$ 須由**專任工程人員／技師簽證**設計計算書。\n3. **感電**：臨時用電分路須全面裝設**高速型漏電斷路器（ELCB，30 mA / 0.1 秒）**、交流電焊機裝設**自動電擊防止裝置**。\n4. **局限空間（人孔、箱涵、沉箱）**：落實「**先通風、再測定（氧氣 18%～23%、硫化氫 $< 10\\text{ ppm}$）、後作業**」並設外部監視人員。',
+      sourceRef: '內建高頻包｜職安防災',
+      ...base
+    },
 
-    // ================= 工程測量 高頻必考搶分包 (14 張) =================
+    // ================= 工程測量 高頻必考搶分包 (24 張) =================
     {
       id: 'qw_sur_1',
       subjectId: 'surveying',
@@ -294,102 +402,107 @@ export function buildStarterQuickWinCards(today: string): StudyCard[] {
       sourceRef: '內建高頻包｜方位角推算',
       ...base
     },
-
-    // ================= 計算科後段章節防盲點 (2 張) =================
     {
-      id: 'qw_rc_rear',
-      subjectId: 'struct_design',
-      type: 'trap',
-      front: '⚠️ 考場避雷（RC 後段章節防盲點）\n\nRC 柱軸力彎矩互制與「耐震特別規定（401-112）」最常被忽略的 2 個檢核？',
-      back: '> [!danger] 柱強度折減係數 $\\phi$ & 強柱弱梁檢核\n> 1. **壓力控制斷面 $\\phi$ 值**：橫箍筋柱為 **$0.65$**；螺旋箍筋柱為 **$0.75$**（最外層拉力筋淨拉應變 $\\varepsilon_t \\ge 0.005$ 時拉力控制才用 $0.90$）。\n> 2. **強柱弱梁檢核**：耐震特別抗彎矩構架梁柱接頭須檢核 $\\sum M_{nc} \\ge 1.2 \\sum M_{nb}$，且計算柱標稱彎矩時應採用對應軸力下之最小彎矩強度！',
-      sourceRef: '內建後段提醒｜RC 柱與耐震',
+      id: 'qw_sur_15',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜誤差分類】「錯誤（粗差）」、「系統誤差」與「偶然誤差（隨機誤差）」之差異與處理方式？',
+      back: '1. **錯誤（粗差 / Blunder）**：人為疏忽（看錯尺、記錯數）→ 靠**多餘觀測與檢核條件**找出並**剔除重測**。\n2. **系統誤差（Systematic Error）**：具規律性與累積性（如尺長不準、溫度、i 角誤差）→ 靠**儀器檢校、公式改正、觀測程序抵銷**（如正倒鏡、前後視距相等）消除；**不可靠多次平均消除**！\n3. **偶然誤差（Random Error）**：呈常態分佈、正負機會均等、大誤差機率小 → 無法完全消除，但可透過**增加觀測次數並採最小二乘法平差**削弱影響（精密度提升 $\\sqrt{n}$ 倍）。',
+      sourceRef: '內建高頻包｜誤差理論',
       ...base
     },
     {
-      id: 'qw_geo_rear',
-      subjectId: 'geotech',
-      type: 'trap',
-      front: '⚠️ 考場避雷（大地後段章節防盲點）\n\n計算「淺基礎容許承載力」時，地下水位位置與「總容許 vs 淨容許」的致命地雷？',
-      back: '> [!danger] 水位分區修正 & 淨極限承載力\n> 1. **水位在基礎底面下 $d < B$**：第一、二項 $q = \\gamma D_f$ 不變，第三項用加權單位重 $\\bar{\\gamma} = \\gamma\' + \\frac{d}{B}(\\gamma - \\gamma\')$。\n> 2. **總容許 vs 淨容許**：$q_{all} = \\frac{q_u}{FS}$，但若題目要求「淨容許承載力」為 $q_{all(\\text{net})} = \\frac{q_u - q}{FS}$（若換回總容許則再 $+ q$），審題必看清！',
-      sourceRef: '內建後段提醒｜基礎工程',
+      id: 'qw_sur_16',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜角度測量】全站儀「水平角測回法（方向觀測法）」作業步驟、2C 互差與歸零差檢核重點？',
+      back: '• **一測回流程**：正鏡順時針照準起始方向 $A \\to B \\to C \\to A$（歸零） → 倒鏡逆時針照準 $A \\to C \\to B \\to A$。\n• **三大現場檢核**：\n  1. **半測回歸零差**：正鏡（或倒鏡）最後回到 $A$ 與起始讀數之差，確認儀器腳架無滑動。\n  2. **2C 互差**：同方向「正鏡讀數 $- (\\text{倒鏡讀數} \\pm 180^\\circ)$」，檢核各方向視準軸誤差是否穩定。\n  3. **多測回度盤配置**：做 $n$ 測回時，每測回起始度盤應遞增 $\\frac{180^\\circ}{n}$ 以消除**水平度盤刻劃不均誤差**。',
+      sourceRef: '內建高頻包｜角度觀測',
+      ...base
+    },
+    {
+      id: 'qw_sur_17',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜距離測量】電子測距儀（EDM）精度標示 $\\pm(a\\text{ mm} + b\\text{ ppm} \\cdot D)$ 的意義？測距改正哪三項？',
+      back: '• **精度標示**：\n  - **$a\\text{ mm}$（固定誤差）**：與距離無關，來自測相精度、加常數殘差與對心誤差。\n  - **$b\\text{ ppm}$（比例誤差）**：每公里誤差 $b\\text{ mm}$（$1\\text{ ppm} = 10^{-6}$），來自振盪頻率漂移與大氣氣象測定誤差。\n• **EDM 測距 3 大改正**：\n  1. **儀器加常數（稜鏡常數）與乘常數改正**。\n  2. **氣象改正**：輸入現場**氣溫（$t$）與氣壓（$P$）**修正光速折射率。\n  3. **幾何化算**：斜距 → 平距（乘 $\\cos\\alpha$）→ 化算至平均海水面／橢球面高程改正（$-D\\frac{H}{R}$）→ 投影尺度改正。',
+      sourceRef: '內建高頻包｜EDM 測距',
+      ...base
+    },
+    {
+      id: 'qw_sur_18',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜交會測量】「前方交會 (Intersection)」之最佳交會角為何？「自由測站 (Free Station)」有何實務優勢？',
+      back: '• **前方交會**：於兩已知點 $A, B$ 觀測水平角 $\\alpha, \\beta$ 推算未知點 $P$ 坐標。\n  - **最佳交會角（$\\gamma = 180^\\circ - \\alpha - \\beta$）**：應介於 **$60^\\circ \\sim 120^\\circ$**（最理想為 $90^\\circ$），避免過銳角（$< 30^\\circ$）或過鈍角（$> 150^\\circ$）造成點位誤差橢圓拉長。\n• **自由測站（後方交會測角＋測距）**：\n  - 只需在工地視野最佳處隨意架站，對至少 **2 個已知控制點**同時測角與測距（建議 3 點以上具檢核能力），全站儀即自動解算測站坐標與方位角，大幅節省移站與對心時間！',
+      sourceRef: '內建高頻包｜交會定位',
+      ...base
+    },
+    {
+      id: 'qw_sur_19',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜座標系統】台灣「TWD97 橫麥卡托二度分帶（TM2）」的 4 個必背投影參數與距離尺度改正？',
+      back: '• **TWD97 TM2（台灣本島）4 大核心參數**：\n  1. **參考橢球**：GRS80。\n  2. **中央經線**：東經 **$121^\\circ\\text{E}$**（澎湖金馬為 $119^\\circ\\text{E}$）。\n  3. **中央經線尺度因子**：**$k_0 = 0.9999$**（縮小萬分之一以平衡邊緣放大變形）。\n  4. **橫坐標西移（False Easting）**：**$E_0 = 250,000\\text{ m}$**（確保台灣全島 $E$ 坐標皆為正值）。\n• **尺度改正**：地面實量平距化算至 TM2 投影面距離：$S_{\\text{grid}} = S_{\\text{ground}} \\times \\left(1 - \\frac{H}{R}\\right) \\times k$。',
+      sourceRef: '內建高頻包｜TWD97 座標',
+      ...base
+    },
+    {
+      id: 'qw_sur_20',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜高程系統】「大地高 ($h$)」、「正高 ($H$)」與「大地起伏 ($N$)」的關係式？為何 GNSS 測得高程不能直接當施工高程？',
+      back: '• **核心公式（必背！）**：\n$$h = H + N \\quad \\Rightarrow \\quad H = h - N$$\n  - **$h$（大地高 / Ellipsoidal Height）**：相對於參考橢球面（GRS80）之高度，**GNSS 直接測得的是 $h$**。\n  - **$H$（正高 / Orthometric Height）**：相對於**大地水準面（平均海水面，TWVD2001）**之高度，決定水流方向，**工程施工與水準測量用的是 $H$**。\n  - **$N$（大地起伏 / Geoid Undulation）**：大地水準面高出橢球面之差距（台灣本島約 $+15 \\sim +28\\text{ m}$），須透過大地水準面模型或已知水準點擬合轉換。',
+      sourceRef: '內建高頻包｜高程轉換',
+      ...base
+    },
+    {
+      id: 'qw_sur_21',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜地形測量】地形圖「等高線 (Contour Line)」的 5 大基本特性是什麼？',
+      back: '1. **同線等高**：同一條等高線上所有點的高程皆相等。\n2. **必為閉合曲線**：若未在圖幅內閉合，必在圖幅外閉合。\n3. **不相交不重疊**：除**懸崖或直立峭壁**外，不同高程之等高線絕不相交或重疊。\n4. **疏緩密陡**：等高線越密代表坡度越陡，越疏代表越平緩，等距代表等坡。\n5. **垂直集水／分水線**：等高線通過山谷線（向高處凸出呈 V 形）與山脊線（向低處凸出）時皆與其**正交**。',
+      sourceRef: '內建高頻包｜地形等高線',
+      ...base
+    },
+    {
+      id: 'qw_sur_22',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜土方計算】道路「平均斷面法」、「稜柱體公式 (Prismoidal)」與大面積「方格網法」之公式與適用時機？',
+      back: '1. **平均斷面法**：$V = \\frac{A_1 + A_2}{2} \\cdot L$ — 計算最簡便，但當 $A_1, A_2$ 差異大時會**高估體積**。\n2. **稜柱體公式（最精確）**：$V = \\frac{L}{6}(A_1 + 4A_m + A_2)$（$A_m$ 為中斷面面積，注意 **$A_m$ 須由中斷面尺寸算出，不是 $\\frac{A_1+A_2}{2}$！**）。\n3. **方格網法（大面積整地）**：\n$$V = \\frac{a^2}{4}\\left(\\sum h_1 + 2\\sum h_2 + 3\\sum h_3 + 4\\sum h_4\\right)$$\n   其中 $h_1, h_2, h_3, h_4$ 分別為被 1、2、3、4 個方格共用角點之挖填高。',
+      sourceRef: '內建高頻包｜土方計算',
+      ...base
+    },
+    {
+      id: 'qw_sur_23',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜施工放樣】「極坐標法放樣」與高層建築「垂直度傳遞」的標準作業與誤差防範？',
+      back: '• **極坐標法放樣**：於已知點 $A$ 架設全站儀、後視已知點 $B$ 定向後，依設計坐標反算至放樣點 $P$ 之**水平夾角 $\\beta$ 與平距 $D$**，直接旋轉望遠鏡並指揮稜鏡移動定出點位（工地最常用）。\n• **高層建築垂直度控制**：\n  - 採**內控法**於基礎樓板預留 3～4 個基準點，各樓層同位置預留投測孔，以**光學／雷射垂準儀（自動安平）**向上投測軸線。\n  - **防錯**：須於 $0^\\circ, 90^\\circ, 180^\\circ, 270^\\circ$ 四方向旋轉投點取中心，消除垂準儀豎軸微傾誤差，並避開強風與單側日照溫差！',
+      sourceRef: '內建高頻包｜施工放樣',
+      ...base
+    },
+    {
+      id: 'qw_sur_24',
+      subjectId: 'surveying',
+      type: 'quick_win',
+      front: '【工程測量｜鋼尺量距】鋼捲尺精密量距時必須施加哪 5 項系統誤差改正（尺長、溫度、傾斜、懸垂、拉力）？正負號怎麼記？',
+      back: '1. **尺長改正**：$C_L = \\frac{l - l_0}{l_0} L$（尺實際較長 → 讀數偏小 → **改正為正**）。\n2. **溫度改正**：$C_t = \\alpha(t - t_0)L$（現場較熱尺伸長 → **改正為正**；鋼 $\\alpha \\approx 1.15\\times 10^{-5}/^\\circ\\text{C}$）。\n3. **傾斜改正**：$C_h = -\\frac{h^2}{2L}$（斜距必大於平距 → **永遠為負**）。\n4. **懸垂改正**：$C_s = -\\frac{w^2 L^3}{24 P^2}$（尺下垂使讀數偏大 → **永遠為負**）。\n5. **拉力改正**：$C_p = \\frac{(P - P_0)L}{AE}$（拉力大於標準拉力尺伸長 → **改正為正**）。\n• **秒記原則**：「尺變長就加、尺變彎或斜量就減！」',
+      sourceRef: '內建高頻包｜鋼尺改正',
       ...base
     }
   ];
 }
 
+export const DEPRECATED_STARTER_CARD_IDS = ['qw_rc_rear', 'qw_geo_rear'];
+export const DEPRECATED_STARTER_EXAMPLE_IDS = [
+  'ex_rc_col_1',
+  'ex_geo_found_1',
+  'ex_sur_err_1',
+  'ex_sur_curve_1'
+];
+
 export function buildStarterRearExamples(): BlindExample[] {
-  return [
-    {
-      id: 'ex_rc_col_1',
-      subjectId: 'struct_design',
-      chapter: 'RC 柱與耐震設計（後段重點）',
-      typeTitle: '柱軸力與單軸彎矩互制（平衡破壞點）',
-      typeIndex: 5,
-      totalTypes: 6,
-      exampleLabel: '【柱互制平衡點精選】',
-      pageRef: 'RC 講義後段（柱設計）',
-      summaryAndAnswer: '求橫箍筋矩形柱之平衡破壞軸力 $P_b$ 與彎矩 $M_b$，檢核壓力筋是否降伏並乘 $\\phi = 0.65$ 得設計強度。',
-      hint1Direction: '由平衡應變條件 $\\varepsilon_c = 0.003$、$\\varepsilon_s = \\varepsilon_y$ 相似三角形直接求出中性軸深度 $c_b$。',
-      hint2Formulas: '• $c_b = \\frac{6120}{6120 + f_y} d$（$f_y$ 單位：$\\text{kgf/cm}^2$）\n• $a_b = \\beta_1 c_b$；$C_c = 0.85 f\'_c a_b b$\n• 壓力筋應變 $\\varepsilon\'_s = 0.003 \\frac{c_b - d\'}{c_b}$',
-      hint3Sop: '1. 求 $c_b$ 與等值應力塊 $a_b$\n2. 檢核壓力筋是否降伏（與 $\\varepsilon_y = f_y / E_s$ 比較）\n3. $\\sum F = 0$ 得 $P_b$；對塑性中心（對稱斷面即形心）取矩得 $M_b$\n4. 乘上橫箍筋柱折減係數 $\\phi = 0.65$。',
-      hint4Trap: '> [!warning] 常見失誤\n> 1. 彎矩 $M_b$ 必須對「斷面塑性中心」取矩，不是對拉力筋取矩！\n> 2. 單位換算：$\\text{kgf}\\cdot\\text{cm} \\to \\text{tf}\\cdot\\text{m}$ 須除以 $10^5$。',
-      status: 'untested',
-      lastMode: null,
-      lastPracticed: null
-    },
-    {
-      id: 'ex_geo_found_1',
-      subjectId: 'geotech',
-      chapter: '基礎工程：淺基礎承載力（後段重點）',
-      typeTitle: 'Terzaghi 淺基礎極限承載力與地下水位修正',
-      typeIndex: 5,
-      totalTypes: 6,
-      exampleLabel: '【淺基礎承載力精選】',
-      pageRef: '基礎工程講義（淺基礎）',
-      summaryAndAnswer: '方形基礎寬 $B = 2\\text{ m}$、埋深 $D_f = 1.5\\text{ m}$，水位在底面下 $0.8\\text{ m}$，求安全係數 $FS = 3$ 之容許承載力 $q_{all}$。',
-      hint1Direction: '先比較水位距底面深度 $d = 0.8\\text{ m}$ 與基礎寬度 $B = 2.0\\text{ m}$：因 $d < B$，僅修正第三項單位重！',
-      hint2Formulas: '• 方形基礎 Terzaghi 式：\n$$q_u = 1.3 c N_c + q N_q + 0.4 \\bar{\\gamma} B N_\\gamma$$\n• 加權單位重：$\\bar{\\gamma} = \\gamma\' + \\frac{d}{B}(\\gamma - \\gamma\')$（單位：$\\text{kN/m}^3$ 或 $\\text{tf/m}^3$）',
-      hint3Sop: '1. 判別水位分區（$d < B$）\n2. 算上覆壓力 $q = \\gamma D_f$ 與第三項 $\\bar{\\gamma}$\n3. 代入方形基礎公式求 $q_u$\n4. 依題目要求計算 $q_{all} = q_u / FS$ 或淨容許承載力。',
-      hint4Trap: '> [!danger] 總容許 vs 淨容許\n> 審題務必確認題目問的是 $q_{all}$ 還是 $q_{all(\\text{net})}$，以及方形基礎形狀因數為 $1.3$ 與 $0.4$（條形為 $1.0$ 與 $0.5$）。',
-      status: 'untested',
-      lastMode: null,
-      lastPracticed: null
-    },
-    {
-      id: 'ex_sur_err_1',
-      subjectId: 'surveying',
-      chapter: '工程測量：誤差傳播計算（核心必考）',
-      typeTitle: '三角高程之誤差傳播計算（含角度秒數換算）',
-      typeIndex: 4,
-      totalTypes: 6,
-      exampleLabel: '【測量計算：誤差傳播】',
-      pageRef: '測量講義（誤差理論）',
-      summaryAndAnswer: '已知平距 $D = 200.00 \\pm 0.02\\text{ m}$、垂直角 $\\alpha = 15^\\circ 00\'00\\" \\pm 20\\"$，求高差 $h = D\\tan\\alpha$ 之中誤差 $\\sigma_h \\approx \\pm 0.021\\text{ m}$。',
-      hint1Direction: '對 $h(D, \\alpha) = D\\tan\\alpha$ 分別對 $D$ 與 $\\alpha$ 取偏微分，套獨立觀測量誤差傳播定律。',
-      hint2Formulas: '• $\\frac{\\partial h}{\\partial D} = \\tan\\alpha$；$\\frac{\\partial h}{\\partial \\alpha} = D\\sec^2\\alpha = \\frac{D}{\\cos^2\\alpha}$\n• $\\sigma_h = \\sqrt{(\\tan\\alpha \\cdot \\sigma_D)^2 + \\left(\\frac{D}{\\cos^2\\alpha} \\cdot \\frac{\\sigma_\\alpha\\"}{206265\\"}\\right)^2}$',
-      hint3Sop: '1. 算 $\\tan 15^\\circ \\approx 0.26795$ 與 $\\cos^2 15^\\circ \\approx 0.93301$\n2. 角度中誤差務必換算成弧度：$20\\" / 206265\\" = 9.696 \\times 10^{-5}\\text{ rad}$\n3. 分別平方相加再開根號得 $\\sigma_h$（約 $\\pm 0.021\\text{ m}$）。',
-      hint4Trap: '> [!danger] 206265 秒換算地雷\n> 忘記把 $\\pm 20\\"$ 除以 $206265\\"$ 會直接全題報銷！建議週末用「實算到底」實際按一次計算機。',
-      status: 'untested',
-      lastMode: null,
-      lastPracticed: null
-    },
-    {
-      id: 'ex_sur_curve_1',
-      subjectId: 'surveying',
-      chapter: '工程測量：路線單曲線測設（核心必考）',
-      typeTitle: '單曲線要素、樁號與偏角法測設計算',
-      typeIndex: 5,
-      totalTypes: 6,
-      exampleLabel: '【測量計算：單曲線測設】',
-      pageRef: '測量講義（路線測量）',
-      summaryAndAnswer: '已知 $I.P.$ 樁號 $1K+250$、半徑 $R = 300\\text{ m}$、右偏角 $\\Delta = 36^\\circ$，求 $T = 97.48\\text{ m}$、$L = 188.50\\text{ m}$、$B.C. = 1K+152.52$、$E.C. = 1K+341.02$ 及首整樁 $1K+160$ 偏角 $0^\\circ 42\'52\\"$。',
-      hint1Direction: '先算切線長 $T$ 與曲線長 $L$ → 推出 $B.C.$ 與 $E.C.$ 樁號 → 再用弧長求整樁偏角 $d = \\frac{c}{2R} \\cdot \\rho$。',
-      hint2Formulas: '• $T = R\\tan(\\Delta/2)$；$L = R \\cdot \\Delta_{\\text{rad}}$\n• $B.C. = I.P. - T$；$E.C. = B.C. + L$\n• 偏角公式：$d = \\frac{l}{2R} \\times \\frac{180^\\circ}{\\pi}$（$l$ 為距 $B.C.$ 之弧長）',
-      hint3Sop: '1. 算 $T = 300\\tan 18^\\circ = 97.48\\text{ m}$、$L = 300 \\times 36 \\times \\pi / 180 = 188.50\\text{ m}$\n2. 算 $B.C. = 1250 - 97.48 = 1K+152.52$\n3. 算 $E.C. = 1152.52 + 188.50 = 1K+341.02$\n4. 首整樁弧長 $l_1 = 1160 - 1152.52 = 7.48\\text{ m}$，代入求偏角 $d_1$。',
-      hint4Trap: '> [!warning] E.C. 樁號陷阱\n> $E.C.$ 永遠等於 **$B.C. + L$**，絕對不能算成 $I.P. + T$！',
-      status: 'untested',
-      lastMode: null,
-      lastPracticed: null
-    }
-  ];
+  return [];
 }

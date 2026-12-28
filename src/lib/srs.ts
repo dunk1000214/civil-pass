@@ -1,5 +1,10 @@
 import { SAMPLE_CH8_RAW_NOTE } from '../data/masterPrompt';
-import { buildStarterQuickWinCards, buildStarterRearExamples } from '../data/starterPack';
+import {
+  buildStarterQuickWinCards,
+  buildStarterRearExamples,
+  DEPRECATED_STARTER_CARD_IDS,
+  DEPRECATED_STARTER_EXAMPLE_IDS
+} from '../data/starterPack';
 import { SUBJECTS } from '../data/subjects';
 import { BlindExample, MasteryLevel, StudyCard, SubjectId, WorkbenchState } from '../types';
 import { addDaysISO, todayISO } from './date';
@@ -348,13 +353,22 @@ export function mergeStarterPackIntoState(prev: WorkbenchState): {
   next: WorkbenchState;
   addedCards: number;
   addedExamples: number;
+  removedLegacy: number;
 } {
   const today = todayISO();
   const starterCards = buildStarterQuickWinCards(today);
   const starterExamples = buildStarterRearExamples();
 
-  const existingCardIds = new Set(prev.cards.map((c) => c.id));
-  const existingExIds = new Set(prev.examples.map((e) => e.id));
+  const depCardSet = new Set(DEPRECATED_STARTER_CARD_IDS);
+  const depExSet = new Set(DEPRECATED_STARTER_EXAMPLE_IDS);
+
+  const keptCards = prev.cards.filter((c) => !depCardSet.has(c.id));
+  const keptExamples = prev.examples.filter((e) => !depExSet.has(e.id));
+  const removedLegacy =
+    prev.cards.length - keptCards.length + (prev.examples.length - keptExamples.length);
+
+  const existingCardIds = new Set(keptCards.map((c) => c.id));
+  const existingExIds = new Set(keptExamples.map((e) => e.id));
 
   const newCards = starterCards.filter((c) => !existingCardIds.has(c.id));
   const newExamples = starterExamples.filter((e) => !existingExIds.has(e.id));
@@ -365,13 +379,24 @@ export function mergeStarterPackIntoState(prev: WorkbenchState): {
   return {
     next: {
       ...prev,
-      cards: [...newCards, ...prev.cards],
-      examples: [...newExamples, ...prev.examples],
-      deletedCardIds: (prev.deletedCardIds || []).filter((id) => !addedCardIds.has(id)),
-      deletedExampleIds: (prev.deletedExampleIds || []).filter((id) => !addedExIds.has(id))
+      cards: [...newCards, ...keptCards],
+      examples: [...newExamples, ...keptExamples],
+      deletedCardIds: Array.from(
+        new Set([
+          ...(prev.deletedCardIds || []).filter((id) => !addedCardIds.has(id)),
+          ...DEPRECATED_STARTER_CARD_IDS
+        ])
+      ),
+      deletedExampleIds: Array.from(
+        new Set([
+          ...(prev.deletedExampleIds || []).filter((id) => !addedExIds.has(id)),
+          ...DEPRECATED_STARTER_EXAMPLE_IDS
+        ])
+      )
     },
     addedCards: newCards.length,
-    addedExamples: newExamples.length
+    addedExamples: newExamples.length,
+    removedLegacy
   };
 }
 

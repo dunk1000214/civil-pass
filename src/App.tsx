@@ -778,17 +778,21 @@ export default function App() {
 
   const handleSyncStarterPack = () => {
     let addedC = 0;
-    let addedE = 0;
+    let removedL = 0;
     updateState((prev) => {
       const res = mergeStarterPackIntoState(prev);
       addedC = res.addedCards;
-      addedE = res.addedExamples;
+      removedL = res.removedLegacy;
       return res.next;
     });
-    if (addedC === 0 && addedE === 0) {
-      showNotice('內建施工法（18張）與測量（14張＋計算題）已全部齊全，沒有缺漏！');
+    if (addedC === 0 && removedL === 0) {
+      showNotice('內建施工法（30張）與工程測量（24張）共 54 張高頻卡已全部齊全！');
+    } else if (addedC > 0 && removedL > 0) {
+      showNotice(`已擴充 ${addedC} 張施工／測量高頻卡，並清除 ${removedL} 筆舊版示範題！`);
+    } else if (addedC > 0) {
+      showNotice(`已補齊／擴充 ${addedC} 張施工法與工程測量高頻卡（共 54 張）！`);
     } else {
-      showNotice(`已補齊／擴充 ${addedC} 張施工與測量高頻卡 ＋ ${addedE} 題計算盲測！`);
+      showNotice(`已清除 ${removedL} 筆舊版示範題，僅保留純施工法與工程測量題庫！`);
     }
   };
 
