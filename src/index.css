@@ -179,3 +179,48 @@ select:focus {
   outline: none;
   border-color: var(--primary);
 }
+
+@keyframes companionFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes companionShiver {
+  0%, 100% {
+    transform: translateX(0px);
+  }
+  25% {
+    transform: translateX(-1.5px);
+  }
+  75% {
+    transform: translateX(1.5px);
+  }
+}
+
+@keyframes companionPulseGlow {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.companion-float {
+  animation: companionFloat 2.6s ease-in-out infinite;
+}
+
+.companion-shiver {
+  animation: companionShiver 1.8s ease-in-out infinite;
+}
+
+.companion-sparkle {
+  animation: companionPulseGlow 1.9s ease-in-out infinite;
+}
+

@@ -1022,6 +1022,12 @@ export default function App() {
         {activeTab === 'today' && (
           <TodayView
             state={state}
+            onPatchSettings={(patch) =>
+              updateState((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, ...patch }
+              }))
+            }
             onRateWarmupCard={handleRateCard}
             onLaunchStep1={() => {
               setReviewPresetType('quick_win');
@@ -1194,7 +1200,9 @@ export default function App() {
       <SettingsModal
         open={showSettings}
         state={state}
+        cloudUser={cloudUser}
         onClose={() => setShowSettings(false)}
+        onOpenCloudSync={() => setShowCloudModal(true)}
         onSaveSettings={(next: UserSettings) => {
           updateState((prev) => ({ ...prev, settings: next }));
           showNotice('設定已儲存！');
@@ -1206,6 +1214,7 @@ export default function App() {
           setState(createInitialState());
           showNotice('已重置為初始預設資料');
         }}
+        onNotify={showNotice}
       />
 
       <CloudSyncModal

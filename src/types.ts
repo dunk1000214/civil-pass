@@ -90,9 +90,17 @@ export interface ConceptStopLossItem {
   resolved: boolean;
 }
 
+export type CompanionStyle = 'monster' | 'building';
+
 export interface UserSettings {
   examDate: string;
   dailyGoal: number;
+  weekdayStudyHours?: number; // realistic weekday study hours (default 1.0)
+  weekendStudyHours?: number; // realistic weekend study hours (default 1.0)
+  studyBufferPct?: number; // real-life loss % for fatigue/kids/overtime (default 20)
+  companionStyle?: CompanionStyle; // 'monster' (Tamagotchi) | 'building' (Civil Wonder)
+  pushReminderTimes?: string[]; // e.g. ['12:30', '21:30']
+  pushSmartMute?: boolean; // skip push if already studied today
   obsidianVault: string;
   obsidianFolder: string;
   obsidianAutoSubjectFolder?: boolean;

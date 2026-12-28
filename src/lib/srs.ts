@@ -41,6 +41,12 @@ export function createInitialState(): WorkbenchState {
     settings: {
       examDate: '2027-11-20',
       dailyGoal: 3,
+      weekdayStudyHours: 1,
+      weekendStudyHours: 1,
+      studyBufferPct: 20,
+      companionStyle: 'monster',
+      pushReminderTimes: ['12:30', '21:30'],
+      pushSmartMute: true,
       obsidianVault: '',
       obsidianFolder: '土木技師',
       obsidianAutoSubjectFolder: true,
