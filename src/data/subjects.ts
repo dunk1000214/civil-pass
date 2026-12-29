@@ -111,3 +111,69 @@ export const ERROR_TAGS = [
 export function getSubjectById(id: SubjectId): SubjectDef {
   return SUBJECTS.find((s) => s.id === id) || SUBJECTS[0];
 }
+
+/**
+ * Automatically detects the sub-subject (e.g. RC vs 鋼構 inside 結構設計,
+ * 材力 vs 結構 inside 結構分析, 土力 vs 基工 inside 大地工程) from chapter/hints.
+ */
+export function detectExampleSubSubject(ex: {
+  subjectId: SubjectId;
+  chapter?: string;
+  typeTitle?: string;
+  hint1Direction?: string;
+  hint2Formulas?: string;
+  summaryAndAnswer?: string;
+}): string | null {
+  const blob = [
+    ex.chapter || '',
+    ex.typeTitle || '',
+    ex.hint1Direction || '',
+    ex.hint2Formulas || '',
+    ex.summaryAndAnswer || ''
+  ].join(' ');
+
+  if (ex.subjectId === 'struct_design') {
+    const steelHits = (
+      blob.match(
+        /鋼構|鋼結構|AISC|ASD|LRFD|螺栓|銲接|焊接|焊道|拉力構件|壓力構件|翼板|腹板|側向扭轉挫屈|LTB|H型鋼|寬厚比|有效淨面積|塊狀剪力|A36|A572|A992|F_y|F_u|P_n|M_p|Z_x|S_x|r_y|KL\/r/gi
+      ) || []
+    ).length;
+    const rcHits = (
+      blob.match(
+        /\bRC\b|鋼筋混凝土|混凝土|f_?c'|D29|D25|D22|D19|D16|D13|D10|矩形梁|T型梁|雙筋|單筋|剪力筋|箍筋|保護層|握裹|伸展長度|搭接|柱設計|ACI|β_?1|\\beta_1|ε_?s|ε_?t|V_c|V_s|M_n|A_s/gi
+      ) || []
+    ).length;
+    if (steelHits > rcHits && steelHits >= 1) return '鋼構';
+    if (rcHits >= 1) return 'RC';
+    return null;
+  }
+
+  if (ex.subjectId === 'struct_analysis') {
+    const mechHits = (
+      blob.match(/材料力學|材力|莫爾圓|主應力|剪應力|扭轉|挫屈|Euler|截面模數|慣性矩|軸向變形|熱應力/gi) ||
+      []
+    ).length;
+    const structHits = (
+      blob.match(/結構學|彎矩分配|傾角變位|單位力|虛功|影響線|靜不定|桁架|剛構架|柔度法|勁度法/gi) || []
+    ).length;
+    if (mechHits > structHits && mechHits >= 1) return '材力';
+    if (structHits >= 1) return '結構';
+    return null;
+  }
+
+  if (ex.subjectId === 'geotech') {
+    const foundHits = (
+      blob.match(/基礎工程|基工|淺基礎|深基礎|樁基礎|群樁|擋土牆|開挖|承載力|Terzaghi|Meyerhof|側向土壓力|Rankine|Coulomb/gi) ||
+      []
+    ).length;
+    const soilHits = (
+      blob.match(/土壤力學|土力|壓密|滲流|流網|剪力強度|三軸|直接剪力|液化|統一分類|USCS|有效應力/gi) || []
+    ).length;
+    if (foundHits > soilHits && foundHits >= 1) return '基工';
+    if (soilHits >= 1) return '土力';
+    return null;
+  }
+
+  return null;
+}
+

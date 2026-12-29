@@ -48,11 +48,15 @@ export const COMMON_ERROR_TAGS = [
   '幾何尺寸／條件看錯'
 ] as const;
 
-const GEMINI_VISION_MODELS = [
-  'gemini-2.5-flash',
+const GEMINI_VISION_FALLBACK_MODELS = [
   'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash',
   'gemini-flash-latest'
 ];
+
+const discoveredVisionModelsCache = new Map<string, string[]>();
 
 async function fetchWithTimeout(
   url: string,
@@ -68,6 +72,50 @@ async function fetchWithTimeout(
   }
 }
 
+async function getCandidateGeminiVisionModels(apiKey: string): Promise<string[]> {
+  const cached = discoveredVisionModelsCache.get(apiKey);
+  if (cached && cached.length > 0) return cached;
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`,
+      { method: 'GET' },
+      6000
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = Array.isArray(
+        data?.models
+      )
+        ? data.models
+        : [];
+      const discovered = rawModels
+        .filter((m) => {
+          const name = (m.name || '').replace(/^models\//, '').toLowerCase();
+          const methods = m.supportedGenerationMethods || [];
+          if (!methods.includes('generateContent')) return false;
+          if (!name.startsWith('gemini-')) return false;
+          if (!name.includes('flash')) return false;
+          if (/(tts|audio|image|embedding|aqa|robotics|computer-use|live)/.test(name)) return false;
+          return true;
+        })
+        .map((m) => (m.name || '').replace(/^models\//, ''));
+
+      // Prefer lite / 2.0-flash first because 2.5-flash frequently hits 503 high-demand spikes
+      const merged = Array.from(new Set([...GEMINI_VISION_FALLBACK_MODELS, ...discovered]));
+      const filtered = discovered.length > 0
+        ? merged.filter((m) => discovered.includes(m) || m === 'gemini-flash-latest')
+        : GEMINI_VISION_FALLBACK_MODELS;
+      const finalOrder = filtered.length > 0 ? filtered : GEMINI_VISION_FALLBACK_MODELS;
+      discoveredVisionModelsCache.set(apiKey, finalOrder);
+      return finalOrder;
+    }
+  } catch {
+    // ignore discovery error and fall back to static list
+  }
+  return GEMINI_VISION_FALLBACK_MODELS;
+}
+
 function splitDataUrl(dataUrl: string): { mimeType: string; base64: string } | null {
   const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
   if (!m) return null;
@@ -78,6 +126,7 @@ function buildGradePrompt(ex: BlindExample): string {
   const subj = getSubjectById(ex.subjectId).name;
   return `你是台灣土木技師專技高考的資深解題教練。
 學生剛剛針對以下「${subj}」計算題在草稿紙上手寫了算式（附圖為學生的手寫草稿；若附有第 2 張圖則是題目截圖）。
+注意：若學生在做「步驟速刷」，會刻意用方框「□」或空白省略計算機數值，這完全正確，請只批改公式、參數代換、流程與規範檢核條件是否正確，不要抱怨沒算出數值。
 
 【題號與頁碼】${ex.exampleLabel}（${ex.pageRef}）
 【題型方向】${ex.hint1Direction || '（無）'}
@@ -126,38 +175,49 @@ async function gradeViaGemini(
     }
   }
 
+  const candidateModels = await getCandidateGeminiVisionModels(apiKey);
   let lastErr = '';
-  for (const model of GEMINI_VISION_MODELS) {
-    try {
-      const res = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts }],
-            generationConfig: { temperature: 0.25, maxOutputTokens: 900 }
-          })
-        },
-        24000
-      );
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        lastErr = errJson?.error?.message || `HTTP ${res.status}`;
-        continue;
+
+  for (const model of candidateModels) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetchWithTimeout(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts }],
+              generationConfig: { temperature: 0.25, maxOutputTokens: 900 }
+            })
+          },
+          22000
+        );
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          lastErr = errJson?.error?.message || `HTTP ${res.status}`;
+          // Retry once on transient 503/429 high demand, otherwise immediately try next model
+          if ((res.status === 503 || res.status === 429) && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          break;
+        }
+        const data = await res.json();
+        const text =
+          data?.candidates?.[0]?.content?.parts
+            ?.map((p: { text?: string }) => p.text || '')
+            .join('\n')
+            .trim() || '';
+        if (text) return text;
+        break;
+      } catch (e) {
+        lastErr = e instanceof Error ? e.message : '連線逾時';
+        break;
       }
-      const data = await res.json();
-      const text =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p: { text?: string }) => p.text || '')
-          .join('\n')
-          .trim() || '';
-      if (text) return text;
-    } catch (e) {
-      lastErr = e instanceof Error ? e.message : '連線逾時';
     }
   }
-  throw new Error(lastErr || 'Gemini Vision 無法回應');
+  throw new Error(lastErr || 'Gemini Vision 目前尖峰塞車，請稍後再試或切換 Groq');
 }
 
 async function gradeViaOpenAICompatible(

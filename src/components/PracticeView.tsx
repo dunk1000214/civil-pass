@@ -26,7 +26,7 @@ import {
   Zap,
   ZoomIn
 } from 'lucide-react';
-import { getSubjectById, SUBJECTS } from '../data/subjects';
+import { detectExampleSubSubject, getSubjectById, SUBJECTS } from '../data/subjects';
 import {
   COMMON_ERROR_TAGS,
   GradeHandwritingResult,
@@ -113,6 +113,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
+  const [poolChapterFilter, setPoolChapterFilter] = useState<string>('all');
   const [batchTargetSubject, setBatchTargetSubject] = useState<SubjectId>('struct_design');
 
   const defaultSeconds = mode === 'skeleton' ? 10 * 60 : 25 * 60;
@@ -171,15 +172,31 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const pool = onlyReady
     ? sourcePool.filter((ex) => Boolean(ex.questionImage || ex.questionText))
     : sourcePool;
+  const availableSubTags = Array.from(
+    new Set(pool.map((ex) => detectExampleSubSubject(ex)).filter(Boolean) as string[])
+  );
+  const availableChapters = Array.from(
+    new Set(pool.map((ex) => (ex.chapter || '').trim()).filter(Boolean))
+  );
   const q = poolSearch.trim().toLowerCase();
-  const displayedPool = pool.filter(
-    (ex) =>
-      !q ||
+  const displayedPool = pool.filter((ex) => {
+    const subTag = detectExampleSubSubject(ex);
+    if (poolChapterFilter.startsWith('sub:')) {
+      if (subTag !== poolChapterFilter.slice(4)) return false;
+    } else if (poolChapterFilter !== 'all') {
+      if ((ex.chapter || '').trim() !== poolChapterFilter) return false;
+    }
+    if (!q) return true;
+    const subjName = getSubjectById(ex.subjectId).name.toLowerCase();
+    return (
       ex.exampleLabel.toLowerCase().includes(q) ||
       ex.pageRef.toLowerCase().includes(q) ||
       ex.chapter.toLowerCase().includes(q) ||
-      ex.typeTitle.toLowerCase().includes(q)
-  );
+      ex.typeTitle.toLowerCase().includes(q) ||
+      subjName.includes(q) ||
+      (subTag ? subTag.toLowerCase().includes(q) : false)
+    );
+  });
 
   const activeEx = pool.find((ex) => ex.id === activeId) || pool[0] || null;
 
@@ -971,15 +988,37 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
 
             {pool.length > 0 && (
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={poolSearch}
-                  onChange={(e) => setPoolSearch(e.target.value)}
-                  placeholder="篩選章節或例題（例：CH8、p. 8-）..."
-                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg)]"
-                />
+              <div className="space-y-1.5">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={poolSearch}
+                    onChange={(e) => setPoolSearch(e.target.value)}
+                    placeholder="搜尋科目/分科/章節/例題（例：鋼構、RC、CH2）..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                  />
+                </div>
+                {(availableSubTags.length > 1 || availableChapters.length > 1) && (
+                  <select
+                    value={poolChapterFilter}
+                    onChange={(e) => setPoolChapterFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium text-[var(--fg)]"
+                  >
+                    <option value="all">全部科目／章節（{pool.length} 題）</option>
+                    {availableSubTags.map((tag) => (
+                      <option key={`sub:${tag}`} value={`sub:${tag}`}>
+                        分科篩選：僅 {tag}（
+                        {pool.filter((x) => detectExampleSubSubject(x) === tag).length} 題）
+                      </option>
+                    ))}
+                    {availableChapters.map((ch) => (
+                      <option key={ch} value={ch}>
+                        章節：{ch}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             )}
 
@@ -1050,6 +1089,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               {displayedPool.map((ex) => {
                 const isSel = ex.id === activeEx.id;
                 const isChecked = selectedIds.has(ex.id);
+                const subjMeta = getSubjectById(ex.subjectId);
+                const subTag = detectExampleSubSubject(ex);
                 const today = todayISO();
                 const dueNow = isExampleDue(ex, today);
                 const daysLeft = ex.dueDate ? daysUntil(ex.dueDate) : 0;
@@ -1096,7 +1137,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                           setAnswerRevealed(false);
                         }
                       }}
-                      className="tap-scale flex-1 min-w-0 text-left p-3 flex items-center justify-between gap-2 cursor-pointer"
+                      className="tap-scale flex-1 min-w-0 text-left p-2.5 sm:p-3 flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         {selectMode && (
@@ -1108,13 +1149,25 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                             )}
                           </span>
                         )}
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">
-                            {ex.exampleLabel}{' '}
-                            <span className="text-xs font-normal text-[var(--muted)]">{ex.pageRef}</span>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
+                              style={{ backgroundColor: subjMeta.accentHex }}
+                            >
+                              {subjMeta.name}
+                              {subTag ? `・${subTag}` : ''}
+                            </span>
+                            <span className="text-sm font-semibold truncate">
+                              {ex.exampleLabel}
+                            </span>
+                            <span className="text-[11px] font-normal text-[var(--muted)] shrink-0">
+                              {ex.pageRef}
+                            </span>
                           </div>
-                          <div className="text-xs text-[var(--muted)] truncate">
-                            {getSubjectById(ex.subjectId).short}・{ex.typeTitle.split('：')[0]}
+                          <div className="text-[11px] text-[var(--muted)] truncate">
+                            {ex.chapter ? `${ex.chapter} · ` : ''}
+                            {ex.typeTitle.split('：')[0]}
                           </div>
                         </div>
                       </div>

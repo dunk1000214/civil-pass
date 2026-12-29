@@ -20,7 +20,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import { getSubjectById, SUBJECTS } from '../data/subjects';
+import { detectExampleSubSubject, getSubjectById, SUBJECTS } from '../data/subjects';
 import {
   AI_PROVIDER_META,
   autoMatchExampleId,
@@ -182,12 +182,35 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     settings.openrouterApiKey
   ]);
 
+  const [scopeFilter, setScopeFilter] = useState<string>('all');
+
   useEffect(() => {
     setSubjectId(defaultSubjectId);
+    setScopeFilter('all');
   }, [defaultSubjectId]);
 
   const subjectExamples = examples.filter((e) => e.subjectId === subjectId);
-  const matchPool = subjectExamples.length > 0 ? subjectExamples : examples;
+  const availableSubTags = Array.from(
+    new Set(subjectExamples.map((e) => detectExampleSubSubject(e)).filter(Boolean) as string[])
+  );
+  const availableChapters = Array.from(
+    new Set(subjectExamples.map((e) => (e.chapter || '').trim()).filter(Boolean))
+  );
+  const scopedSubjectExamples = subjectExamples.filter((e) => {
+    if (scopeFilter.startsWith('sub:')) {
+      return detectExampleSubSubject(e) === scopeFilter.slice(4);
+    }
+    if (scopeFilter !== 'all') {
+      return (e.chapter || '').trim() === scopeFilter;
+    }
+    return true;
+  });
+  const matchPool =
+    scopedSubjectExamples.length > 0
+      ? scopedSubjectExamples
+      : subjectExamples.length > 0
+        ? subjectExamples
+        : examples;
   const imagedCount = matchPool.filter((e) => Boolean(e.questionImage)).length;
   const missingCount = matchPool.length - imagedCount;
   const orderedMatchPool = [
@@ -979,11 +1002,12 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={subjectId}
               onChange={(e) => {
                 setSubjectId(e.target.value as SubjectId);
+                setScopeFilter('all');
                 setManualTargetId('');
               }}
               className="px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)]"
@@ -994,6 +1018,31 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                 </option>
               ))}
             </select>
+
+            {(availableSubTags.length > 1 || availableChapters.length > 1) && (
+              <select
+                value={scopeFilter}
+                onChange={(e) => {
+                  setScopeFilter(e.target.value);
+                  setManualTargetId('');
+                }}
+                title="鎖定只配對 RC、鋼構或特定章節，防止 AI 切題混配到同題號的其他分科"
+                className="px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--primary)]/50 text-xs font-semibold text-[var(--primary)] max-w-[200px]"
+              >
+                <option value="all">鎖定範圍：全部（{subjectExamples.length} 題）</option>
+                {availableSubTags.map((tag) => (
+                  <option key={`sub:${tag}`} value={`sub:${tag}`}>
+                    僅配對：{tag}（
+                    {subjectExamples.filter((x) => detectExampleSubSubject(x) === tag).length} 題）
+                  </option>
+                ))}
+                {availableChapters.map((ch) => (
+                  <option key={ch} value={ch}>
+                    僅配對章節：{ch}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <button
               onClick={() => setShowKeyInput((v) => !v)}
@@ -1303,12 +1352,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                     >
                       <option value="">（畫完後再手動選題 — 不自動亂猜）</option>
                       <option value="__new__">＋ 直接建立為新盲測題</option>
-                      {matchPool.map((ex) => (
-                        <option key={ex.id} value={ex.id}>
-                          {ex.questionImage ? '✓[已有圖/可合併] ' : '○[缺圖] '}
-                          {ex.exampleLabel} ({ex.pageRef})
-                        </option>
-                      ))}
+                      {matchPool.map((ex) => {
+                        const sub = detectExampleSubSubject(ex);
+                        return (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.questionImage ? '✓[已有圖] ' : '○[缺圖] '}
+                            {sub ? `[${sub}] ` : ''}
+                            {ex.exampleLabel} ({ex.pageRef})
+                            {ex.chapter ? ` · ${ex.chapter}` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
@@ -1575,12 +1629,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                           >
                             <option value="">（尚未選題 — 請選擇要貼給哪一題）</option>
                             <option value="__new__">＋ 建立為新盲測題（{getSubjectById(subjectId).short}）</option>
-                            {orderedMatchPool.map((ex) => (
-                              <option key={ex.id} value={ex.id}>
-                                {ex.questionImage ? '✓[已有圖] ' : '○[缺圖] '}
-                                {ex.exampleLabel} ({ex.pageRef})
-                              </option>
-                            ))}
+                            {orderedMatchPool.map((ex) => {
+                              const sub = detectExampleSubSubject(ex);
+                              return (
+                                <option key={ex.id} value={ex.id}>
+                                  {ex.questionImage ? '✓[已有圖] ' : '○[缺圖] '}
+                                  {sub ? `[${sub}] ` : ''}
+                                  {ex.exampleLabel} ({ex.pageRef})
+                                  {ex.chapter ? ` · ${ex.chapter}` : ''}
+                                </option>
+                              );
+                            })}
                           </select>
 
                           {/* When target already has an image, let user choose Append (cross-page merge) vs Replace */}
