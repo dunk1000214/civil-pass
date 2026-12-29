@@ -112,7 +112,16 @@ export function parseNotebookLMDocument(
 
   const subjectId = overrideSubjectId || detectSubjectFromText(cleanMd);
   const h1Match = cleanMd.match(/^#\s+(.+)$/m);
-  const chapterTitle = h1Match ? h1Match[1].trim() : '未命名章節整理';
+  const inferredChMatch =
+    !h1Match &&
+    (cleanMd.match(/(?:CH|Ch|ch)\s*(\d{1,2})\b/) ||
+      cleanMd.match(/第\s*(\d{1,2})\s*章/) ||
+      cleanMd.match(/例題\s*(\d{1,2})\s*[-－—]/));
+  const chapterTitle = h1Match
+    ? h1Match[1].trim()
+    : inferredChMatch
+      ? `CH${inferredChMatch[1]}`
+      : '未命名章節整理';
   const shortChapter = chapterTitle.split('：')[0];
 
   const formulaCards: ParsedNotebookResult['formulaCards'] = [];

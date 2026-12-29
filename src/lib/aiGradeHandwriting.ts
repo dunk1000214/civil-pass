@@ -1,5 +1,6 @@
 import { getSubjectById } from '../data/subjects';
 import { AiVisionProvider, BlindExample, UserSettings } from '../types';
+import { getDynamicGeminiModels } from './geminiModels';
 
 export interface GradeHandwritingResult {
   feedbackMarkdown: string;
@@ -48,16 +49,6 @@ export const COMMON_ERROR_TAGS = [
   '幾何尺寸／條件看錯'
 ] as const;
 
-const GEMINI_VISION_FALLBACK_MODELS = [
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-flash-latest'
-];
-
-const discoveredVisionModelsCache = new Map<string, string[]>();
-
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
@@ -70,50 +61,6 @@ async function fetchWithTimeout(
   } finally {
     window.clearTimeout(timer);
   }
-}
-
-async function getCandidateGeminiVisionModels(apiKey: string): Promise<string[]> {
-  const cached = discoveredVisionModelsCache.get(apiKey);
-  if (cached && cached.length > 0) return cached;
-
-  try {
-    const res = await fetchWithTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`,
-      { method: 'GET' },
-      6000
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = Array.isArray(
-        data?.models
-      )
-        ? data.models
-        : [];
-      const discovered = rawModels
-        .filter((m) => {
-          const name = (m.name || '').replace(/^models\//, '').toLowerCase();
-          const methods = m.supportedGenerationMethods || [];
-          if (!methods.includes('generateContent')) return false;
-          if (!name.startsWith('gemini-')) return false;
-          if (!name.includes('flash')) return false;
-          if (/(tts|audio|image|embedding|aqa|robotics|computer-use|live)/.test(name)) return false;
-          return true;
-        })
-        .map((m) => (m.name || '').replace(/^models\//, ''));
-
-      // Prefer lite / 2.0-flash first because 2.5-flash frequently hits 503 high-demand spikes
-      const merged = Array.from(new Set([...GEMINI_VISION_FALLBACK_MODELS, ...discovered]));
-      const filtered = discovered.length > 0
-        ? merged.filter((m) => discovered.includes(m) || m === 'gemini-flash-latest')
-        : GEMINI_VISION_FALLBACK_MODELS;
-      const finalOrder = filtered.length > 0 ? filtered : GEMINI_VISION_FALLBACK_MODELS;
-      discoveredVisionModelsCache.set(apiKey, finalOrder);
-      return finalOrder;
-    }
-  } catch {
-    // ignore discovery error and fall back to static list
-  }
-  return GEMINI_VISION_FALLBACK_MODELS;
 }
 
 function splitDataUrl(dataUrl: string): { mimeType: string; base64: string } | null {
@@ -159,7 +106,7 @@ async function gradeViaGemini(
   prompt: string,
   scratchpadDataUrl: string,
   questionImageUrl?: string
-): Promise<string> {
+): Promise<{ text: string; model: string }> {
   const scratchPart = splitDataUrl(scratchpadDataUrl);
   if (!scratchPart) throw new Error('手寫草稿圖片格式錯誤');
 
@@ -175,7 +122,7 @@ async function gradeViaGemini(
     }
   }
 
-  const candidateModels = await getCandidateGeminiVisionModels(apiKey);
+  const candidateModels = await getDynamicGeminiModels(apiKey);
   let lastErr = '';
 
   for (const model of candidateModels) {
@@ -196,7 +143,6 @@ async function gradeViaGemini(
         if (!res.ok) {
           const errJson = await res.json().catch(() => ({}));
           lastErr = errJson?.error?.message || `HTTP ${res.status}`;
-          // Retry once on transient 503/429 high demand, otherwise immediately try next model
           if ((res.status === 503 || res.status === 429) && attempt === 0) {
             await new Promise((r) => setTimeout(r, 1200));
             continue;
@@ -209,7 +155,7 @@ async function gradeViaGemini(
             ?.map((p: { text?: string }) => p.text || '')
             .join('\n')
             .trim() || '';
-        if (text) return text;
+        if (text) return { text, model };
         break;
       } catch (e) {
         lastErr = e instanceof Error ? e.message : '連線逾時';
@@ -217,7 +163,7 @@ async function gradeViaGemini(
       }
     }
   }
-  throw new Error(lastErr || 'Gemini Vision 目前尖峰塞車，請稍後再試或切換 Groq');
+  throw new Error(lastErr || 'Gemini 目前尖峰塞車，請稍後再試或切換 Groq');
 }
 
 async function gradeViaOpenAICompatible(
@@ -288,7 +234,7 @@ export async function gradeHandwritingWithAI(
     if (prov === 'gemini' && settings.geminiApiKey?.trim()) {
       triedAny = true;
       try {
-        const text = await gradeViaGemini(
+        const { text, model } = await gradeViaGemini(
           settings.geminiApiKey.trim(),
           prompt,
           scratchpadDataUrl,
@@ -297,7 +243,7 @@ export async function gradeHandwritingWithAI(
         return {
           feedbackMarkdown: text,
           memoSuggestion: extractMemoSuggestion(text),
-          providerLabel: 'Gemini Vision'
+          providerLabel: `Gemini (${model})`
         };
       } catch (e) {
         errors.push(`Gemini: ${e instanceof Error ? e.message : '失敗'}`);

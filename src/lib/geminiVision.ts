@@ -55,12 +55,7 @@ export const AI_PROVIDER_META: Record<
   }
 };
 
-const GEMINI_FALLBACK_MODELS = [
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-flash-latest',
-  'gemini-2.0-flash'
-];
+import { getDynamicGeminiModels, promoteWorkingGeminiModel } from './geminiModels';
 
 const GROQ_VISION_MODELS = [
   'meta-llama/llama-4-scout-17b-16e-instruct',
@@ -74,62 +69,8 @@ const OPENROUTER_VISION_MODELS = [
   'google/gemini-2.0-flash-exp:free'
 ];
 
-// Cache discovered working Gemini models per API key for this session
-const discoveredModelsCache = new Map<string, string[]>();
-
 async function getCandidateGeminiModels(apiKey: string): Promise<string[]> {
-  const cached = discoveredModelsCache.get(apiKey);
-  if (cached && cached.length > 0) return cached;
-
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = Array.isArray(
-        data?.models
-      )
-        ? data.models
-        : [];
-
-      const valid = rawModels
-        .filter((m) => {
-          const name = (m.name || '').replace(/^models\//, '').toLowerCase();
-          const methods = m.supportedGenerationMethods || [];
-          if (!methods.includes('generateContent')) return false;
-          if (!name.startsWith('gemini-')) return false;
-          if (/(tts|audio|image|embedding|aqa|robotics|computer-use|live)/.test(name)) return false;
-          return true;
-        })
-        .map((m) => (m.name || '').replace(/^models\//, ''));
-
-      // Prefer flash-lite first for much higher free-tier quota & speed, then flash
-      const scoreModel = (name: string): number => {
-        const lower = name.toLowerCase();
-        let score = 0;
-        if (lower.includes('flash')) score += 100;
-        if (lower.includes('lite')) score += 25; // higher free RPD + faster
-        if (lower.includes('2.5')) score += 35;
-        else if (lower.includes('3.0') || lower.includes('gemini-3')) score += 30;
-        else if (lower.includes('flash-latest')) score += 28;
-        else if (lower.includes('2.0')) score += 15;
-        if (lower.includes('exp') || lower.includes('preview')) score -= 8;
-        if (lower.includes('pro')) score += 10;
-        return score;
-      };
-
-      const sorted = valid.sort((a, b) => scoreModel(b) - scoreModel(a));
-      if (sorted.length > 0) {
-        discoveredModelsCache.set(apiKey, sorted);
-        return sorted;
-      }
-    }
-  } catch {
-    // Fall back to static list
-  }
-
-  return GEMINI_FALLBACK_MODELS;
+  return getDynamicGeminiModels(apiKey);
 }
 
 function buildBatchPrompt(pages: VisionPageInput[], candidateLabels: string[]): string {
@@ -299,7 +240,7 @@ async function callGeminiBatch(
       data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') ||
       '';
     const boxes = parseJsonBoxes(rawText, pages[0].pageNum);
-    discoveredModelsCache.set(apiKey, [model, ...modelsToTry.filter((m) => m !== model)]);
+    promoteWorkingGeminiModel(apiKey, model);
     return { boxes, modelUsed: model };
   }
 

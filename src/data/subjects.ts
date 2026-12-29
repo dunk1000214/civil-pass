@@ -177,3 +177,43 @@ export function detectExampleSubSubject(ex: {
   return null;
 }
 
+/**
+ * Returns a clean, human-readable chapter name.
+ * If the imported chapter is missing or "未命名章節整理", automatically infers CH{N}
+ * from the example label (e.g. "【例題 2-43】" -> "RC CH2") or page reference ("p. 4-50" -> "RC CH4").
+ */
+export function resolveDisplayChapter(ex: {
+  subjectId: SubjectId;
+  chapter?: string;
+  exampleLabel?: string;
+  pageRef?: string;
+  typeTitle?: string;
+  hint1Direction?: string;
+  hint2Formulas?: string;
+  summaryAndAnswer?: string;
+}): string {
+  const raw = (ex.chapter || '').trim();
+  if (raw && raw !== '未命名章節整理' && raw !== '未命名章節') {
+    return raw;
+  }
+  const sub = detectExampleSubSubject(ex);
+  const label = ex.exampleLabel || '';
+  const page = ex.pageRef || '';
+
+  // Match "例題 2-43", "CH2", "第2章", or page "p. 2-104"
+  const mLabel =
+    label.match(/(?:例題|範例|習題|題)\s*(\d{1,2})\s*[-－—~.]/) ||
+    label.match(/(?:CH|Ch|ch|第)\s*(\d{1,2})\s*章?/);
+  const mPage = page.match(/(?:p\.?|P\.?)\s*(\d{1,2})\s*[-－—]/);
+  const chNum = mLabel?.[1] || mPage?.[1];
+
+  if (chNum) {
+    return sub ? `${sub} CH${chNum}` : `CH${chNum}`;
+  }
+  if (/技師|高考|普考|地特|考題|歷屆/.test(label)) {
+    return sub ? `${sub} 歷屆考題` : '歷屆考題';
+  }
+  return sub ? `${sub} 綜合題型` : getSubjectById(ex.subjectId).name;
+}
+
+

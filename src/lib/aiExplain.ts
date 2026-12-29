@@ -64,14 +64,7 @@ export function buildVisualSearchUrls(card: StudyCard): {
   };
 }
 
-const GEMINI_TEXT_FALLBACK_MODELS = [
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-flash-latest'
-];
-
-// Session cache: fastest working Gemini text models per API key
-const discoveredTextModelsCache = new Map<string, string[]>();
+import { getDynamicGeminiModels, promoteWorkingGeminiModel } from './geminiModels';
 
 async function fetchWithTimeout(
   url: string,
@@ -85,64 +78,6 @@ async function fetchWithTimeout(
   } finally {
     window.clearTimeout(timer);
   }
-}
-
-async function getCandidateGeminiTextModels(apiKey: string): Promise<string[]> {
-  const cached = discoveredTextModelsCache.get(apiKey);
-  if (cached && cached.length > 0) return cached;
-
-  try {
-    const res = await fetchWithTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`,
-      { method: 'GET' },
-      6000
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = Array.isArray(
-        data?.models
-      )
-        ? data.models
-        : [];
-
-      const valid = rawModels
-        .filter((m) => {
-          const name = (m.name || '').replace(/^models\//, '').toLowerCase();
-          const methods = m.supportedGenerationMethods || [];
-          if (!methods.includes('generateContent')) return false;
-          if (!name.startsWith('gemini-')) return false;
-          if (/(tts|audio|image|embedding|aqa|robotics|computer-use|live|pro)/.test(name)) {
-            return false;
-          }
-          return true;
-        })
-        .map((m) => (m.name || '').replace(/^models\//, ''));
-
-      // Prefer fast Flash-Lite first (highest speed & free quota), then Flash
-      const scoreModel = (name: string): number => {
-        const lower = name.toLowerCase();
-        let score = 0;
-        if (lower.includes('flash')) score += 100;
-        if (lower.includes('lite')) score += 30;
-        if (lower.includes('2.5')) score += 35;
-        else if (lower.includes('3.0') || lower.includes('gemini-3')) score += 28;
-        else if (lower.includes('flash-latest')) score += 25;
-        else if (lower.includes('2.0')) score += 5;
-        if (lower.includes('exp') || lower.includes('preview')) score -= 12;
-        return score;
-      };
-
-      const sorted = valid.sort((a, b) => scoreModel(b) - scoreModel(a));
-      if (sorted.length > 0) {
-        discoveredTextModelsCache.set(apiKey, sorted);
-        return sorted;
-      }
-    }
-  } catch {
-    // Fall back to static list
-  }
-
-  return GEMINI_TEXT_FALLBACK_MODELS;
 }
 
 function getConfiguredProviders(
@@ -167,19 +102,20 @@ async function callGeminiExplain(
   apiKey: string,
   prompt: string
 ): Promise<{ text?: string; error?: string; rateLimited?: boolean; timedOut?: boolean }> {
-  const models = (await getCandidateGeminiTextModels(apiKey)).slice(0, 3);
+  const models = (await getDynamicGeminiModels(apiKey)).slice(0, 4);
   let lastErr = 'Gemini 回應失敗';
   let sawRateLimit = false;
   let sawTimeout = false;
 
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const supportsThinking = /(2\.5|gemini-3|flash-latest)/i.test(model);
-    const primaryConfig: Record<string, unknown> = supportsThinking
+    const supportsLegacyThinkingBudget =
+      /(2\.5|gemini-3|flash-latest)/i.test(model) && !/(helium|hydrogen|gemini-4)/i.test(model);
+    const primaryConfig: Record<string, unknown> = supportsLegacyThinkingBudget
       ? { temperature: 0.35, maxOutputTokens: 1800, thinkingConfig: { thinkingBudget: 0 } }
       : { temperature: 0.35, maxOutputTokens: 1800 };
 
-    const attempts: Record<string, unknown>[] = supportsThinking
+    const attempts: Record<string, unknown>[] = supportsLegacyThinkingBudget
       ? [primaryConfig, { temperature: 0.35, maxOutputTokens: 2800 }]
       : [primaryConfig];
 
@@ -240,11 +176,7 @@ async function callGeminiExplain(
 
       if (text.length >= 80) {
         // Cache this fast working model first for all subsequent cards
-        const currentList = discoveredTextModelsCache.get(apiKey) || models;
-        discoveredTextModelsCache.set(apiKey, [
-          model,
-          ...currentList.filter((m) => m !== model)
-        ]);
+        promoteWorkingGeminiModel(apiKey, model);
         return { text };
       }
       lastErr = 'AI 回應過短，已自動嘗試備用模型';

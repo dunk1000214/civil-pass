@@ -26,7 +26,12 @@ import {
   Zap,
   ZoomIn
 } from 'lucide-react';
-import { detectExampleSubSubject, getSubjectById, SUBJECTS } from '../data/subjects';
+import {
+  detectExampleSubSubject,
+  getSubjectById,
+  resolveDisplayChapter,
+  SUBJECTS
+} from '../data/subjects';
 import {
   COMMON_ERROR_TAGS,
   GradeHandwritingResult,
@@ -176,22 +181,23 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     new Set(pool.map((ex) => detectExampleSubSubject(ex)).filter(Boolean) as string[])
   );
   const availableChapters = Array.from(
-    new Set(pool.map((ex) => (ex.chapter || '').trim()).filter(Boolean))
-  );
+    new Set(pool.map((ex) => resolveDisplayChapter(ex)).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
   const q = poolSearch.trim().toLowerCase();
   const displayedPool = pool.filter((ex) => {
     const subTag = detectExampleSubSubject(ex);
+    const displayCh = resolveDisplayChapter(ex);
     if (poolChapterFilter.startsWith('sub:')) {
       if (subTag !== poolChapterFilter.slice(4)) return false;
     } else if (poolChapterFilter !== 'all') {
-      if ((ex.chapter || '').trim() !== poolChapterFilter) return false;
+      if (displayCh !== poolChapterFilter) return false;
     }
     if (!q) return true;
     const subjName = getSubjectById(ex.subjectId).name.toLowerCase();
     return (
       ex.exampleLabel.toLowerCase().includes(q) ||
       ex.pageRef.toLowerCase().includes(q) ||
-      ex.chapter.toLowerCase().includes(q) ||
+      displayCh.toLowerCase().includes(q) ||
       ex.typeTitle.toLowerCase().includes(q) ||
       subjName.includes(q) ||
       (subTag ? subTag.toLowerCase().includes(q) : false)
@@ -1166,8 +1172,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                             </span>
                           </div>
                           <div className="text-[11px] text-[var(--muted)] truncate">
-                            {ex.chapter ? `${ex.chapter} · ` : ''}
-                            {ex.typeTitle.split('：')[0]}
+                            {resolveDisplayChapter(ex)} · {ex.typeTitle.split('：')[0]}
                           </div>
                         </div>
                       </div>

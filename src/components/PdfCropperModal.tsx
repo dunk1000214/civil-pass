@@ -20,7 +20,12 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import { detectExampleSubSubject, getSubjectById, SUBJECTS } from '../data/subjects';
+import {
+  detectExampleSubSubject,
+  getSubjectById,
+  resolveDisplayChapter,
+  SUBJECTS
+} from '../data/subjects';
 import {
   AI_PROVIDER_META,
   autoMatchExampleId,
@@ -194,14 +199,14 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     new Set(subjectExamples.map((e) => detectExampleSubSubject(e)).filter(Boolean) as string[])
   );
   const availableChapters = Array.from(
-    new Set(subjectExamples.map((e) => (e.chapter || '').trim()).filter(Boolean))
-  );
+    new Set(subjectExamples.map((e) => resolveDisplayChapter(e)).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
   const scopedSubjectExamples = subjectExamples.filter((e) => {
     if (scopeFilter.startsWith('sub:')) {
       return detectExampleSubSubject(e) === scopeFilter.slice(4);
     }
     if (scopeFilter !== 'all') {
-      return (e.chapter || '').trim() === scopeFilter;
+      return resolveDisplayChapter(e) === scopeFilter;
     }
     return true;
   });
@@ -1358,8 +1363,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                           <option key={ex.id} value={ex.id}>
                             {ex.questionImage ? '✓[已有圖] ' : '○[缺圖] '}
                             {sub ? `[${sub}] ` : ''}
-                            {ex.exampleLabel} ({ex.pageRef})
-                            {ex.chapter ? ` · ${ex.chapter}` : ''}
+                            {ex.exampleLabel} ({ex.pageRef}) · {resolveDisplayChapter(ex)}
                           </option>
                         );
                       })}
