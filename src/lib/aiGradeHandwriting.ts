@@ -126,6 +126,16 @@ async function gradeViaGemini(
   let lastErr = '';
 
   for (const model of candidateModels) {
+    const isGemini4Family = /(helium|hydrogen|gemini-4)/i.test(model);
+    const supportsLegacyThinkingBudget =
+      /(2\.5|gemini-3|flash-latest)/i.test(model) && !isGemini4Family;
+
+    const genConfig: Record<string, unknown> = isGemini4Family
+      ? { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'LOW' } }
+      : supportsLegacyThinkingBudget
+        ? { temperature: 0.25, maxOutputTokens: 4096, thinkingConfig: { thinkingBudget: 0 } }
+        : { temperature: 0.25, maxOutputTokens: 4096 };
+
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await fetchWithTimeout(
@@ -135,26 +145,33 @@ async function gradeViaGemini(
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{ role: 'user', parts }],
-              generationConfig: { temperature: 0.25, maxOutputTokens: 900 }
+              generationConfig: attempt === 0 ? genConfig : { maxOutputTokens: 4096 }
             })
           },
-          22000
+          28000
         );
         if (!res.ok) {
           const errJson = await res.json().catch(() => ({}));
           lastErr = errJson?.error?.message || `HTTP ${res.status}`;
-          if ((res.status === 503 || res.status === 429) && attempt === 0) {
-            await new Promise((r) => setTimeout(r, 1200));
+          if ((res.status === 503 || res.status === 429 || res.status === 400) && attempt === 0) {
+            if (res.status !== 400) {
+              await new Promise((r) => setTimeout(r, 1200));
+            }
             continue;
           }
           break;
         }
         const data = await res.json();
+        const candidate = data?.candidates?.[0];
         const text =
-          data?.candidates?.[0]?.content?.parts
-            ?.map((p: { text?: string }) => p.text || '')
+          candidate?.content?.parts
+            ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+            .map((p: { text?: string }) => p.text || '')
             .join('\n')
             .trim() || '';
+        if (text && candidate?.finishReason !== 'MAX_TOKENS') {
+          return { text, model };
+        }
         if (text) return { text, model };
         break;
       } catch (e) {

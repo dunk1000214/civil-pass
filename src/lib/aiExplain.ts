@@ -109,15 +109,23 @@ async function callGeminiExplain(
 
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const isGemini4Family = /(helium|hydrogen|gemini-4)/i.test(model);
     const supportsLegacyThinkingBudget =
-      /(2\.5|gemini-3|flash-latest)/i.test(model) && !/(helium|hydrogen|gemini-4)/i.test(model);
-    const primaryConfig: Record<string, unknown> = supportsLegacyThinkingBudget
-      ? { temperature: 0.35, maxOutputTokens: 1800, thinkingConfig: { thinkingBudget: 0 } }
-      : { temperature: 0.35, maxOutputTokens: 1800 };
+      /(2\.5|gemini-3|flash-latest)/i.test(model) && !isGemini4Family;
 
-    const attempts: Record<string, unknown>[] = supportsLegacyThinkingBudget
-      ? [primaryConfig, { temperature: 0.35, maxOutputTokens: 2800 }]
-      : [primaryConfig];
+    // Thinking tokens count inside maxOutputTokens on Gemini 3/4/Helium/Hydrogen,
+    // so always allocate generous maxOutputTokens (8192) to prevent mid-sentence truncation!
+    const attempts: Record<string, unknown>[] = isGemini4Family
+      ? [
+          { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'LOW' } },
+          { maxOutputTokens: 8192 }
+        ]
+      : supportsLegacyThinkingBudget
+        ? [
+            { temperature: 0.35, maxOutputTokens: 4096, thinkingConfig: { thinkingBudget: 0 } },
+            { temperature: 0.35, maxOutputTokens: 8192 }
+          ]
+        : [{ temperature: 0.35, maxOutputTokens: 8192 }];
 
     for (let i = 0; i < attempts.length; i++) {
       let res: Response;
@@ -132,12 +140,12 @@ async function callGeminiExplain(
               generationConfig: attempts[i]
             })
           },
-          18000
+          28000
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           sawTimeout = true;
-          lastErr = 'Gemini 連線逾時（超過 18 秒未回應）';
+          lastErr = 'Gemini 連線逾時（超過 28 秒未回應）';
         } else {
           lastErr = 'Gemini 網路連線異常';
         }
@@ -167,6 +175,7 @@ async function callGeminiExplain(
 
       const data = await res.json();
       const candidate = data?.candidates?.[0];
+      const finishReason = String(candidate?.finishReason || '');
       const parts = candidate?.content?.parts || [];
       const text: string = parts
         .filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
@@ -174,12 +183,15 @@ async function callGeminiExplain(
         .join('')
         .trim();
 
-      if (text.length >= 80) {
+      if (text.length >= 80 && finishReason !== 'MAX_TOKENS') {
         // Cache this fast working model first for all subsequent cards
         promoteWorkingGeminiModel(apiKey, model);
         return { text };
       }
-      lastErr = 'AI 回應過短，已自動嘗試備用模型';
+      lastErr =
+        finishReason === 'MAX_TOKENS'
+          ? 'AI 回應被截斷，已自動切換備用設定重試'
+          : 'AI 回應過短，已自動嘗試備用模型';
     }
   }
 
