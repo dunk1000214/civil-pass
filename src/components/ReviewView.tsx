@@ -7,10 +7,12 @@ import {
   ImagePlus,
   Lightbulb,
   Loader2,
+  PenTool,
   PlayCircle,
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -18,12 +20,17 @@ import {
 } from 'lucide-react';
 import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/subjects';
 import { buildVisualSearchUrls } from '../lib/aiExplain';
+import {
+  GradeHandwritingResult,
+  gradeCardHandwritingWithAI
+} from '../lib/aiGradeHandwriting';
 import { todayISO } from '../lib/date';
 import { compressImageFile } from '../lib/imageStitch';
 import { downloadMarkdownFile, exportCardsToObsidianMd } from '../lib/obsidian';
 import { previewNextInterval } from '../lib/srs';
 import { CardType, StudyCard, SubjectId, WorkbenchState } from '../types';
 import { RichContent } from './RichContent';
+import { ScratchpadCanvas } from './ScratchpadCanvas';
 
 interface ReviewViewProps {
   state: WorkbenchState;
@@ -74,6 +81,14 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentCardId, setCurrentCardId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState<boolean>(false);
+  const [showScratchpad, setShowScratchpad] = useState<boolean>(false);
+  const [scratchpadFullscreen, setScratchpadFullscreen] = useState<boolean>(false);
+  const [splitLayout, setSplitLayout] = useState<'vertical' | 'horizontal'>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 900 ? 'horizontal' : 'vertical'
+  );
+  const [cardAiGrading, setCardAiGrading] = useState<boolean>(false);
+  const [cardAiGradeResult, setCardAiGradeResult] = useState<GradeHandwritingResult | null>(null);
+  const [cardAiGradeError, setCardAiGradeError] = useState<string | null>(null);
   const [zoomImg, setZoomImg] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -122,6 +137,25 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const currentCard = studyDeck.find((c) => c.id === currentCardId) || studyDeck[0] || null;
   const aiLoading = currentCard ? Boolean(aiExplainPending[currentCard.id]) : false;
   const aiError = currentCard ? aiExplainErrors[currentCard.id] || '' : '';
+
+  useEffect(() => {
+    setCardAiGradeResult(null);
+    setCardAiGradeError(null);
+  }, [currentCard?.id]);
+
+  const handleAiGradeCard = async (canvasDataUrl: string) => {
+    if (!currentCard || cardAiGrading) return;
+    setCardAiGrading(true);
+    setCardAiGradeError(null);
+    try {
+      const result = await gradeCardHandwritingWithAI(currentCard, canvasDataUrl, state.settings);
+      setCardAiGradeResult(result);
+    } catch (err) {
+      setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
+    } finally {
+      setCardAiGrading(false);
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -518,6 +552,71 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   ))}
                 </div>
               )}
+
+              {/* Built-in Hand-Writing Recall Scratchpad + AI Grading for Memorization & Essay Cards */}
+              <div className="pt-1 space-y-2.5">
+                {showScratchpad ? (
+                  <ScratchpadCanvas
+                    resetKey={currentCard.id}
+                    aiGrading={cardAiGrading}
+                    onRequestAiGrade={handleAiGradeCard}
+                    onToggleFullscreen={() => {
+                      setShowScratchpad(false);
+                      setScratchpadFullscreen(true);
+                    }}
+                    onClose={() => setShowScratchpad(false)}
+                  />
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScratchpadFullscreen(true)}
+                      className="tap-scale flex-1 min-w-[210px] min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/50 hover:border-[var(--primary)] text-xs sm:text-sm font-bold text-[var(--primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <PenTool className="w-4 h-4" /> 手寫默寫＋AI 批改（分割對照）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowScratchpad(true)}
+                      className="tap-scale min-h-[42px] px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--muted)] hover:text-[var(--fg)] inline-flex items-center justify-center cursor-pointer"
+                    >
+                      頁內展開
+                    </button>
+                  </div>
+                )}
+
+                {(cardAiGradeResult || cardAiGradeError) && (
+                  <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
+                        <Sparkles className="w-4 h-4" />
+                        AI 默寫批改
+                        {cardAiGradeResult ? `（${cardAiGradeResult.providerLabel}）` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCardAiGradeResult(null);
+                          setCardAiGradeError(null);
+                        }}
+                        className="text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                      >
+                        關閉
+                      </button>
+                    </div>
+                    {cardAiGradeError ? (
+                      <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
+                    ) : (
+                      cardAiGradeResult && (
+                        <RichContent
+                          content={cardAiGradeResult.feedbackMarkdown}
+                          className="text-sm leading-relaxed"
+                        />
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {!flipped ? (
@@ -977,10 +1076,159 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
         </div>
       )}
 
+      {/* Pinned Split-Screen Recall Workspace for Memorization & Essay Flashcards */}
+      {scratchpadFullscreen && currentCard && (
+        <div
+          className="fixed inset-0 z-50 bg-[var(--bg)] flex flex-col overflow-hidden"
+          style={{
+            paddingTop: 'env(safe-area-inset-top)',
+            paddingBottom: 'env(safe-area-inset-bottom)'
+          }}
+        >
+          {/* Compact Top Bar */}
+          <div className="px-3 sm:px-4 py-2 bg-[var(--surface)] border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: getSubjectById(currentCard.subjectId).accentHex }}
+              />
+              <span className="font-bold text-sm truncate">
+                {getSubjectById(currentCard.subjectId).name}・{CARD_TYPE_META[currentCard.type].label}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setSplitLayout((l) => (l === 'vertical' ? 'horizontal' : 'vertical'))
+                }
+                className="tap-scale px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-bold text-[var(--fg)] cursor-pointer"
+              >
+                {splitLayout === 'vertical' ? '⇄ 改左右分割' : '⇅ 改上下分割'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScratchpadFullscreen(false)}
+                className="tap-scale inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> 完成收合
+              </button>
+            </div>
+          </div>
+
+          {/* Split Panes */}
+          <div
+            className={`flex-1 min-h-0 flex gap-2 p-2 sm:p-3 overflow-hidden ${
+              splitLayout === 'horizontal' ? 'flex-row' : 'flex-col'
+            }`}
+          >
+            {/* Pane 1: Independent Scrollable Card Front + AI Grade + Standard Answer */}
+            <div
+              className={`rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-y-auto p-3.5 space-y-3 ${
+                splitLayout === 'horizontal' ? 'w-[44%] h-full' : 'h-[40%] w-full'
+              }`}
+            >
+              {currentCard.sourceRef && (
+                <div className="text-[11px] text-[var(--muted)]">{currentCard.sourceRef}</div>
+              )}
+              <RichContent content={currentCard.front} className="text-sm sm:text-base" />
+
+              {currentCard.imageData && (
+                <div
+                  onClick={() => setZoomImg(currentCard.imageData!)}
+                  className="relative rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
+                >
+                  <img
+                    src={currentCard.imageData}
+                    alt="現場示意圖"
+                    className="w-full max-h-48 object-contain"
+                  />
+                  <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
+                    <ZoomIn className="w-3 h-3" /> 放大
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setFlipped((v) => !v)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                    flipped
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-[var(--surface)] border-emerald-600/50 text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {flipped ? '✓ 隱藏標準答案' : '翻開標準答案核對'}
+                </button>
+              </div>
+
+              {(cardAiGradeResult || cardAiGradeError) && (
+                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      AI 默寫批改
+                      {cardAiGradeResult ? `（${cardAiGradeResult.providerLabel}）` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCardAiGradeResult(null);
+                        setCardAiGradeError(null);
+                      }}
+                      className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                    >
+                      關閉
+                    </button>
+                  </div>
+                  {cardAiGradeError ? (
+                    <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
+                  ) : (
+                    cardAiGradeResult && (
+                      <RichContent
+                        content={cardAiGradeResult.feedbackMarkdown}
+                        className="text-xs sm:text-sm leading-relaxed"
+                      />
+                    )
+                  )}
+                </div>
+              )}
+
+              {flipped && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-1.5">
+                  <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                    標準答案／考場得分重點
+                  </div>
+                  <RichContent content={currentCard.back} className="text-xs sm:text-sm" />
+                </div>
+              )}
+            </div>
+
+            {/* Pane 2: Locked Full-Height Scratchpad */}
+            <div
+              className={`min-h-0 ${
+                splitLayout === 'horizontal' ? 'w-[56%] h-full' : 'h-[60%] w-full'
+              }`}
+            >
+              <ScratchpadCanvas
+                resetKey={currentCard.id}
+                fillHeight
+                isFullscreen
+                aiGrading={cardAiGrading}
+                onRequestAiGrade={handleAiGradeCard}
+                onToggleFullscreen={() => setScratchpadFullscreen(false)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {zoomImg && (
         <div
           onClick={() => setZoomImg(null)}
-          className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4"
         >
           <button
             type="button"

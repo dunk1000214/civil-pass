@@ -1,5 +1,5 @@
 import { getSubjectById } from '../data/subjects';
-import { AiVisionProvider, BlindExample, UserSettings } from '../types';
+import { AiVisionProvider, BlindExample, StudyCard, UserSettings } from '../types';
 import { getDynamicGeminiModels } from './geminiModels';
 
 export interface GradeHandwritingResult {
@@ -291,6 +291,108 @@ export async function gradeHandwritingWithAI(
 
   if (!triedAny) {
     throw new Error('尚未設定 AI API Key（請先到「PDF 智慧切題」或「設定」填入 Gemini / Groq Key）');
+  }
+  throw new Error(`AI 批改失敗：${errors.join('；')}`);
+}
+
+function buildCardGradePrompt(card: StudyCard): string {
+  const subj = getSubjectById(card.subjectId).name;
+  return `你是台灣土木技師專技高考的閱卷委員兼背科教練。
+學生剛剛針對以下「${subj}」記憶／申論／公式卡片，在手寫草稿紙上進行「默寫練習」（附圖為學生的手寫作答）。
+注意：學生手寫常會用簡寫、條列式關鍵字、流程箭頭或示意草圖來默寫，只要核心觀念與專有名詞正確就應給予肯定，不要吹毛求疵字跡。
+
+【題目（卡片正面）】
+${card.front}
+
+【標準答案／考場得分重點（卡片背面）】
+${card.back}
+${card.visualExplain ? `\n【補充白話理解】\n${card.visualExplain.slice(0, 600)}` : ''}
+
+請用繁體中文、精準且具鼓勵性地批改學生的手寫默寫，嚴格依照以下 4 段格式輸出：
+1. **🎯 考場預估掌握度**：（給一個百分比與 1 句總評，例如：約 75% — 核心工法已抓到，補上 2 個關鍵數值就能拿滿分！）
+2. **✅ 已寫對的得分關鍵字**：（條列學生手寫已經答對的專有名詞、步驟、公式或示意圖）
+3. **🔍 漏寫／寫錯的扣分點**：（對照標準答案，明確點出少了哪幾個關鍵得分詞、規範數值或因果順序，條列 2～3 點即可）
+4. **📌 考場防忘提醒**：（最後一行務必以「防呆金句：」開頭，給一句 35 字以內最容易記住的口訣或提醒）`;
+}
+
+/**
+ * Grades a student's handwritten flashcard/essay/formula recall against the card's front & back
+ * using the configured Vision AI provider (with automatic dynamic Gemini model discovery & fallback).
+ */
+export async function gradeCardHandwritingWithAI(
+  card: StudyCard,
+  scratchpadDataUrl: string,
+  settings: UserSettings
+): Promise<GradeHandwritingResult> {
+  const prompt = buildCardGradePrompt(card);
+
+  const preferred: AiVisionProvider = settings.aiVisionProvider || 'gemini';
+  const order: AiVisionProvider[] = [
+    preferred,
+    ...(['gemini', 'groq', 'openrouter'] as AiVisionProvider[]).filter((p) => p !== preferred)
+  ];
+
+  const errors: string[] = [];
+  let triedAny = false;
+
+  for (const prov of order) {
+    if (prov === 'gemini' && settings.geminiApiKey?.trim()) {
+      triedAny = true;
+      try {
+        const { text, model } = await gradeViaGemini(
+          settings.geminiApiKey.trim(),
+          prompt,
+          scratchpadDataUrl
+        );
+        return {
+          feedbackMarkdown: text,
+          memoSuggestion: extractMemoSuggestion(text),
+          providerLabel: `Gemini (${model})`
+        };
+      } catch (e) {
+        errors.push(`Gemini: ${e instanceof Error ? e.message : '失敗'}`);
+      }
+    } else if (prov === 'groq' && settings.groqApiKey?.trim()) {
+      triedAny = true;
+      try {
+        const text = await gradeViaOpenAICompatible(
+          'https://api.groq.com/openai/v1/chat/completions',
+          settings.groqApiKey.trim(),
+          'meta-llama/llama-4-scout-17b-16e-instruct',
+          prompt,
+          scratchpadDataUrl
+        );
+        return {
+          feedbackMarkdown: text,
+          memoSuggestion: extractMemoSuggestion(text),
+          providerLabel: 'Groq Vision'
+        };
+      } catch (e) {
+        errors.push(`Groq: ${e instanceof Error ? e.message : '失敗'}`);
+      }
+    } else if (prov === 'openrouter' && settings.openrouterApiKey?.trim()) {
+      triedAny = true;
+      try {
+        const text = await gradeViaOpenAICompatible(
+          'https://openrouter.ai/api/v1/chat/completions',
+          settings.openrouterApiKey.trim(),
+          'google/gemini-2.0-flash-exp:free',
+          prompt,
+          scratchpadDataUrl
+        );
+        return {
+          feedbackMarkdown: text,
+          memoSuggestion: extractMemoSuggestion(text),
+          providerLabel: 'OpenRouter Vision'
+        };
+      } catch (e) {
+        errors.push(`OpenRouter: ${e instanceof Error ? e.message : '失敗'}`);
+      }
+    }
+  }
+
+  if (!triedAny) {
+    throw new Error('尚未設定 AI API Key（請先到「設定」或「PDF 智慧切題」填入 Gemini / Groq Key）');
   }
   throw new Error(`AI 批改失敗：${errors.join('；')}`);
 }
