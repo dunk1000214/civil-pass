@@ -47,6 +47,8 @@ export interface StudyCard {
 export interface BlindExample {
   id: string;
   subjectId: SubjectId;
+  /** Optional explicit sub-subject override (e.g. 'RC' | '鋼構' | '結構學' | '材料力學' | '土壤力學' | '基礎工程') */
+  subSubject?: string;
   chapter: string;
   typeTitle: string;
   typeIndex: number;

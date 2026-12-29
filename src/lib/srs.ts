@@ -249,6 +249,7 @@ export function mergeWorkbenchStates(
       exampleMap.set(existingId, {
         ...newer,
         id: existingId,
+        subSubject: newer.subSubject !== undefined ? newer.subSubject : older.subSubject,
         struggleCount: Math.max(newer.struggleCount || 0, older.struggleCount || 0),
         attempts: Math.max(newer.attempts || 0, older.attempts || 0),
         questionImage: newer.questionImage ?? older.questionImage,

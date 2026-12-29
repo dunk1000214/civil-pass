@@ -30,6 +30,7 @@ import {
   detectExampleSubSubject,
   getSubjectById,
   resolveDisplayChapter,
+  SUB_SUBJECT_OPTIONS,
   SUBJECTS
 } from '../data/subjects';
 import {
@@ -60,7 +61,11 @@ interface PracticeViewProps {
     failed: boolean,
     mode: PracticeMode
   ) => void;
-  onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
+  onChangeExamplesSubject: (
+    ids: string[],
+    newSubjectId: SubjectId,
+    newSubSubject?: string
+  ) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onUpdateExampleNote: (exampleId: string, note: string) => void;
   onOpenPdfCropper: (defaultSubjectId: SubjectId) => void;
@@ -118,8 +123,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
+  const [poolGroupFilter, setPoolGroupFilter] = useState<string>('all');
   const [poolChapterFilter, setPoolChapterFilter] = useState<string>('all');
-  const [batchTargetSubject, setBatchTargetSubject] = useState<SubjectId>('struct_design');
+  const [batchTarget, setBatchTarget] = useState<string>('struct_design::鋼構');
 
   const defaultSeconds = mode === 'skeleton' ? 10 * 60 : 25 * 60;
   const [secondsLeft, setSecondsLeft] = useState<number>(defaultSeconds);
@@ -177,20 +183,40 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const pool = onlyReady
     ? sourcePool.filter((ex) => Boolean(ex.questionImage || ex.questionText))
     : sourcePool;
-  const availableSubTags = Array.from(
-    new Set(pool.map((ex) => detectExampleSubSubject(ex)).filter(Boolean) as string[])
+  const getExampleGroupKey = (ex: BlindExample) => {
+    const sub = detectExampleSubSubject(ex);
+    return sub ? `${ex.subjectId}::${sub}` : `${ex.subjectId}::`;
+  };
+  const getGroupLabel = (groupKey: string) => {
+    const [sid, sub] = groupKey.split('::');
+    const name = getSubjectById(sid as SubjectId).name;
+    return sub ? `${name}・${sub}` : name;
+  };
+  const availableGroups = Array.from(new Set(pool.map(getExampleGroupKey))).sort((a, b) =>
+    getGroupLabel(a).localeCompare(getGroupLabel(b), 'zh-Hant')
   );
+  const effectiveGroupFilter =
+    poolGroupFilter === 'all' || availableGroups.includes(poolGroupFilter)
+      ? poolGroupFilter
+      : 'all';
+  const groupFilteredPool =
+    effectiveGroupFilter === 'all'
+      ? pool
+      : pool.filter((ex) => getExampleGroupKey(ex) === effectiveGroupFilter);
   const availableChapters = Array.from(
-    new Set(pool.map((ex) => resolveDisplayChapter(ex)).filter(Boolean))
+    new Set(groupFilteredPool.map((ex) => resolveDisplayChapter(ex)).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
+  const effectiveChapterFilter =
+    poolChapterFilter === 'all' || availableChapters.includes(poolChapterFilter)
+      ? poolChapterFilter
+      : 'all';
+
   const q = poolSearch.trim().toLowerCase();
-  const displayedPool = pool.filter((ex) => {
+  const displayedPool = groupFilteredPool.filter((ex) => {
     const subTag = detectExampleSubSubject(ex);
     const displayCh = resolveDisplayChapter(ex);
-    if (poolChapterFilter.startsWith('sub:')) {
-      if (subTag !== poolChapterFilter.slice(4)) return false;
-    } else if (poolChapterFilter !== 'all') {
-      if (displayCh !== poolChapterFilter) return false;
+    if (effectiveChapterFilter !== 'all' && displayCh !== effectiveChapterFilter) {
+      return false;
     }
     if (!q) return true;
     const subjName = getSubjectById(ex.subjectId).name.toLowerCase();
@@ -556,6 +582,24 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     </option>
                   ))}
                 </select>
+                {SUB_SUBJECT_OPTIONS[activeEx.subjectId] && (
+                  <select
+                    value={detectExampleSubSubject(activeEx) || ''}
+                    onChange={(e) =>
+                      onChangeExamplesSubject([activeEx.id], activeEx.subjectId, e.target.value)
+                    }
+                    aria-label="修改此題分科"
+                    title="點擊可直接切換 RC／鋼構、結構學／材料力學、土壤力學／基礎工程"
+                    className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--primary)]/50 text-xs font-bold text-[var(--primary)] cursor-pointer"
+                  >
+                    <option value="">分科：未指定</option>
+                    {SUB_SUBJECT_OPTIONS[activeEx.subjectId]!.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {activeEx.typeIndex > activeEx.totalTypes / 2 && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--primary)] font-medium">
                     後段防盲點
@@ -1001,29 +1045,55 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     type="text"
                     value={poolSearch}
                     onChange={(e) => setPoolSearch(e.target.value)}
-                    placeholder="搜尋科目/分科/章節/例題（例：鋼構、RC、CH2）..."
+                    placeholder="搜尋分科/章節/例題（例：鋼構、RC、CH2）..."
                     className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--fg)]"
                   />
                 </div>
-                {(availableSubTags.length > 1 || availableChapters.length > 1) && (
-                  <select
-                    value={poolChapterFilter}
-                    onChange={(e) => setPoolChapterFilter(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium text-[var(--fg)]"
-                  >
-                    <option value="all">全部科目／章節（{pool.length} 題）</option>
-                    {availableSubTags.map((tag) => (
-                      <option key={`sub:${tag}`} value={`sub:${tag}`}>
-                        分科篩選：僅 {tag}（
-                        {pool.filter((x) => detectExampleSubSubject(x) === tag).length} 題）
-                      </option>
-                    ))}
-                    {availableChapters.map((ch) => (
-                      <option key={ch} value={ch}>
-                        章節：{ch}
-                      </option>
-                    ))}
-                  </select>
+                {/* 2-Step Cascade Filter: Step 1 Subject/Sub-Subject -> Step 2 Chapters of that group only */}
+                {(availableGroups.length > 1 || availableChapters.length > 1) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                    {availableGroups.length > 1 && (
+                      <select
+                        value={effectiveGroupFilter}
+                        onChange={(e) => {
+                          setPoolGroupFilter(e.target.value);
+                          setPoolChapterFilter('all');
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)]"
+                      >
+                        <option value="all">① 全部科目／分科（{pool.length} 題）</option>
+                        {availableGroups.map((gk) => (
+                          <option key={gk} value={gk}>
+                            {getGroupLabel(gk)}（
+                            {pool.filter((x) => getExampleGroupKey(x) === gk).length} 題）
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {(effectiveGroupFilter !== 'all' || availableGroups.length <= 1) &&
+                      availableChapters.length > 1 && (
+                        <select
+                          value={effectiveChapterFilter}
+                          onChange={(e) => setPoolChapterFilter(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--primary)]/45 text-xs font-medium text-[var(--primary)]"
+                        >
+                          <option value="all">
+                            ② 全部章節（{groupFilteredPool.length} 題）
+                          </option>
+                          {availableChapters.map((ch) => (
+                            <option key={ch} value={ch}>
+                              {ch}（
+                              {
+                                groupFilteredPool.filter((x) => resolveDisplayChapter(x) === ch)
+                                  .length
+                              }{' '}
+                              題）
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                  </div>
                 )}
               </div>
             )}
@@ -1046,21 +1116,36 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <select
-                    value={batchTargetSubject}
-                    onChange={(e) => setBatchTargetSubject(e.target.value as SubjectId)}
-                    className="flex-1 min-w-[110px] px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                    value={batchTarget}
+                    onChange={(e) => setBatchTarget(e.target.value)}
+                    className="flex-1 min-w-[130px] px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
                   >
-                    {SUBJECTS.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        移至：{s.name}
-                      </option>
-                    ))}
+                    {SUBJECTS.flatMap((s) => {
+                      const subs = SUB_SUBJECT_OPTIONS[s.id];
+                      if (subs && subs.length > 0) {
+                        return subs.map((sub) => (
+                          <option key={`${s.id}::${sub}`} value={`${s.id}::${sub}`}>
+                            移至：{s.name}・{sub}
+                          </option>
+                        ));
+                      }
+                      return [
+                        <option key={`${s.id}::`} value={`${s.id}::`}>
+                          移至：{s.name}
+                        </option>
+                      ];
+                    })}
                   </select>
                   <button
                     disabled={selectedIds.size === 0}
                     onClick={() => {
                       const ids = Array.from(selectedIds);
-                      onChangeExamplesSubject(ids, batchTargetSubject);
+                      const [targetSid, targetSub] = batchTarget.split('::');
+                      onChangeExamplesSubject(
+                        ids,
+                        targetSid as SubjectId,
+                        targetSub || undefined
+                      );
                       setSelectedIds(new Set());
                       setSelectMode(false);
                     }}

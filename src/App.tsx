@@ -701,18 +701,30 @@ export default function App() {
     );
   };
 
-  const handleChangeExamplesSubject = (ids: string[], newSubjectId: SubjectId) => {
+  const handleChangeExamplesSubject = (
+    ids: string[],
+    newSubjectId: SubjectId,
+    newSubSubject?: string
+  ) => {
     const idSet = new Set(ids);
     const now = new Date().toISOString();
     updateState((prev) => ({
       ...prev,
       examples: prev.examples.map((ex) =>
-        idSet.has(ex.id) ? { ...ex, subjectId: newSubjectId, updatedAt: now } : ex
+        idSet.has(ex.id)
+          ? {
+              ...ex,
+              subjectId: newSubjectId,
+              subSubject: newSubSubject !== undefined ? newSubSubject || undefined : undefined,
+              updatedAt: now
+            }
+          : ex
       )
     }));
-    showNotice(
-      `已將 ${ids.length} 題盲測例題改歸類至「${getSubjectById(newSubjectId).name}」！`
-    );
+    const label = newSubSubject
+      ? `${getSubjectById(newSubjectId).name}・${newSubSubject}`
+      : getSubjectById(newSubjectId).name;
+    showNotice(`已將 ${ids.length} 題盲測例題改歸類至「${label}」！`);
   };
 
   const handleUpdateExampleImage = (exampleId: string, imageData: string | undefined) => {

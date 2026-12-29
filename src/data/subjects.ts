@@ -112,18 +112,29 @@ export function getSubjectById(id: SubjectId): SubjectDef {
   return SUBJECTS.find((s) => s.id === id) || SUBJECTS[0];
 }
 
+export const SUB_SUBJECT_OPTIONS: Partial<Record<SubjectId, string[]>> = {
+  struct_design: ['RC', '鋼構'],
+  struct_analysis: ['結構學', '材料力學'],
+  geotech: ['土壤力學', '基礎工程']
+};
+
 /**
- * Automatically detects the sub-subject (e.g. RC vs 鋼構 inside 結構設計,
- * 材力 vs 結構 inside 結構分析, 土力 vs 基工 inside 大地工程) from chapter/hints.
+ * Returns the sub-subject tag (honoring explicit user override `ex.subSubject` first,
+ * then auto-detecting RC vs 鋼構, 材料力學 vs 結構學, 土壤力學 vs 基礎工程).
  */
 export function detectExampleSubSubject(ex: {
   subjectId: SubjectId;
+  subSubject?: string;
   chapter?: string;
   typeTitle?: string;
   hint1Direction?: string;
   hint2Formulas?: string;
   summaryAndAnswer?: string;
 }): string | null {
+  if (ex.subSubject && ex.subSubject.trim()) {
+    return ex.subSubject.trim();
+  }
+
   const blob = [
     ex.chapter || '',
     ex.typeTitle || '',
@@ -135,7 +146,7 @@ export function detectExampleSubSubject(ex: {
   if (ex.subjectId === 'struct_design') {
     const steelHits = (
       blob.match(
-        /鋼構|鋼結構|AISC|ASD|LRFD|螺栓|銲接|焊接|焊道|拉力構件|壓力構件|翼板|腹板|側向扭轉挫屈|LTB|H型鋼|寬厚比|有效淨面積|塊狀剪力|A36|A572|A992|F_y|F_u|P_n|M_p|Z_x|S_x|r_y|KL\/r/gi
+        /鋼構|鋼結構|AISC|ASD|LRFD|螺栓|銲接|焊接|焊道|拉力構件|壓力構件|翼板|腹板|側向扭轉挫屈|LTB|H型鋼|寬厚比|有效淨面積|塊狀剪力|靠桿|強柱|萊梅厥|LeMessurier|有效長度係數|側移構架|挫屈載重|雙軸彎矩|柱梁|P-Δ|P-Delta|A36|A572|A992|F_y|F_u|P_n|M_p|Z_x|S_x|r_y|KL\/r/gi
       ) || []
     ).length;
     const rcHits = (
@@ -156,8 +167,8 @@ export function detectExampleSubSubject(ex: {
     const structHits = (
       blob.match(/結構學|彎矩分配|傾角變位|單位力|虛功|影響線|靜不定|桁架|剛構架|柔度法|勁度法/gi) || []
     ).length;
-    if (mechHits > structHits && mechHits >= 1) return '材力';
-    if (structHits >= 1) return '結構';
+    if (mechHits > structHits && mechHits >= 1) return '材料力學';
+    if (structHits >= 1) return '結構學';
     return null;
   }
 
@@ -169,8 +180,8 @@ export function detectExampleSubSubject(ex: {
     const soilHits = (
       blob.match(/土壤力學|土力|壓密|滲流|流網|剪力強度|三軸|直接剪力|液化|統一分類|USCS|有效應力/gi) || []
     ).length;
-    if (foundHits > soilHits && foundHits >= 1) return '基工';
-    if (soilHits >= 1) return '土力';
+    if (foundHits > soilHits && foundHits >= 1) return '基礎工程';
+    if (soilHits >= 1) return '土壤力學';
     return null;
   }
 
@@ -178,12 +189,12 @@ export function detectExampleSubSubject(ex: {
 }
 
 /**
- * Returns a clean, human-readable chapter name.
- * If the imported chapter is missing or "未命名章節整理", automatically infers CH{N}
- * from the example label (e.g. "【例題 2-43】" -> "RC CH2") or page reference ("p. 4-50" -> "RC CH4").
+ * Returns a clean, concise chapter name (e.g. "CH2", "CH4", "歷屆考題").
+ * When the stored chapter is missing or "未命名章節整理", infers CH{N} from exampleLabel or pageRef.
  */
 export function resolveDisplayChapter(ex: {
   subjectId: SubjectId;
+  subSubject?: string;
   chapter?: string;
   exampleLabel?: string;
   pageRef?: string;
@@ -196,24 +207,18 @@ export function resolveDisplayChapter(ex: {
   if (raw && raw !== '未命名章節整理' && raw !== '未命名章節') {
     return raw;
   }
-  const sub = detectExampleSubSubject(ex);
   const label = ex.exampleLabel || '';
   const page = ex.pageRef || '';
 
-  // Match "例題 2-43", "CH2", "第2章", or page "p. 2-104"
   const mLabel =
     label.match(/(?:例題|範例|習題|題)\s*(\d{1,2})\s*[-－—~.]/) ||
     label.match(/(?:CH|Ch|ch|第)\s*(\d{1,2})\s*章?/);
   const mPage = page.match(/(?:p\.?|P\.?)\s*(\d{1,2})\s*[-－—]/);
   const chNum = mLabel?.[1] || mPage?.[1];
 
-  if (chNum) {
-    return sub ? `${sub} CH${chNum}` : `CH${chNum}`;
-  }
-  if (/技師|高考|普考|地特|考題|歷屆/.test(label)) {
-    return sub ? `${sub} 歷屆考題` : '歷屆考題';
-  }
-  return sub ? `${sub} 綜合題型` : getSubjectById(ex.subjectId).name;
+  if (chNum) return `CH${chNum}`;
+  if (/技師|高考|普考|地特|考題|歷屆/.test(label)) return '歷屆考題';
+  return '綜合題型';
 }
 
 
