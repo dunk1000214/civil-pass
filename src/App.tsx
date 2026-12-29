@@ -17,7 +17,7 @@ import { CelebrationEvent, CelebrationOverlay } from './components/CelebrationOv
 import { CloudSyncModal } from './components/CloudSyncModal';
 import { ConvertView } from './components/ConvertView';
 import { GuideModal } from './components/GuideModal';
-import { BatchImageAttachment } from './components/PdfCropperModal';
+import { BatchImageAttachment, PdfCropperModal } from './components/PdfCropperModal';
 import { PracticeView } from './components/PracticeView';
 import { ReviewView } from './components/ReviewView';
 import { SettingsModal } from './components/SettingsModal';
@@ -78,6 +78,8 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showCloudModal, setShowCloudModal] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfModalSubjectId, setPdfModalSubjectId] = useState<SubjectId>('struct_analysis');
   const [stopLossModal, setStopLossModal] = useState<{
     open: boolean;
     subjectId: SubjectId;
@@ -1191,8 +1193,10 @@ export default function App() {
             onChangeExamplesSubject={handleChangeExamplesSubject}
             onUpdateExampleImage={handleUpdateExampleImage}
             onUpdateExampleNote={handleUpdateExampleNote}
-            onSaveAiConfig={handleSaveAiConfig}
-            onBatchImportPdfImages={handleBatchImportPdfImages}
+            onOpenPdfCropper={(subjectId) => {
+              setPdfModalSubjectId(subjectId);
+              setPdfModalOpen(true);
+            }}
             onDeleteExample={handleDeleteExample}
             onDeleteExamplesBatch={handleDeleteExamplesBatch}
             onOpenStopLoss={(subjectId, source, afterCb) =>
@@ -1376,6 +1380,16 @@ export default function App() {
       />
 
       <GuideModal open={showGuide} onClose={() => setShowGuide(false)} />
+
+      <PdfCropperModal
+        open={pdfModalOpen}
+        examples={state.examples}
+        defaultSubjectId={pdfModalSubjectId}
+        settings={state.settings}
+        onSaveAiConfig={handleSaveAiConfig}
+        onBatchImport={handleBatchImportPdfImages}
+        onClose={() => setPdfModalOpen(false)}
+      />
     </div>
   );
 }

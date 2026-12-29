@@ -41,8 +41,7 @@ import {
   pickSmartExample,
   previewExampleSchedule
 } from '../lib/srs';
-import { AiVisionProvider, BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
-import { BatchImageAttachment, PdfCropperModal } from './PdfCropperModal';
+import { BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
 import { RichContent } from './RichContent';
 import { ScratchpadCanvas } from './ScratchpadCanvas';
 
@@ -59,13 +58,7 @@ interface PracticeViewProps {
   onChangeExamplesSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onUpdateExampleNote: (exampleId: string, note: string) => void;
-  onSaveAiConfig: (patch: {
-    aiVisionProvider?: AiVisionProvider;
-    geminiApiKey?: string;
-    groqApiKey?: string;
-    openrouterApiKey?: string;
-  }) => void;
-  onBatchImportPdfImages: (attachments: BatchImageAttachment[], newExamples: BlindExample[]) => void;
+  onOpenPdfCropper: (defaultSubjectId: SubjectId) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
   onOpenStopLoss: (subjectId: SubjectId, source: string, afterCallback?: () => void) => void;
@@ -80,8 +73,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   onChangeExamplesSubject,
   onUpdateExampleImage,
   onUpdateExampleNote,
-  onSaveAiConfig,
-  onBatchImportPdfImages,
+  onOpenPdfCropper,
   onDeleteExample,
   onDeleteExamplesBatch,
   onOpenStopLoss,
@@ -110,7 +102,6 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   });
   const [hintLevel, setHintLevel] = useState<number>(0); // 0..4 max hint layer opened
   const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
-  const [pdfModalOpen, setPdfModalOpen] = useState<boolean>(false);
   const [zoomImage, setZoomImage] = useState<{ src: string; title: string } | null>(null);
   const [zoomScale, setZoomScale] = useState<1 | 1.5 | 2>(1.5);
   const [noteDraft, setNoteDraft] = useState<string>('');
@@ -370,7 +361,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </button>
 
             <button
-              onClick={() => setPdfModalOpen(true)}
+              onClick={() =>
+                onOpenPdfCropper(
+                  subjectFilter !== 'all'
+                    ? subjectFilter
+                    : activeEx?.subjectId || activeSubjects[0]?.id || 'struct_analysis'
+                )
+              }
               className="tap-scale min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-fg)] transition text-sm font-semibold cursor-pointer"
             >
               <Scissors className="w-4 h-4" /> PDF 智慧切題
@@ -474,7 +471,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
-                  onClick={() => setPdfModalOpen(true)}
+                  onClick={() =>
+                    onOpenPdfCropper(
+                      subjectFilter !== 'all'
+                        ? subjectFilter
+                        : activeSubjects[0]?.id || 'struct_analysis'
+                    )
+                  }
                   className="tap-scale min-h-[44px] px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-sm font-semibold cursor-pointer"
                 >
                   開啟 PDF 智慧切題
@@ -1464,19 +1467,6 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         </div>
       )}
 
-      <PdfCropperModal
-        open={pdfModalOpen}
-        examples={state.examples}
-        defaultSubjectId={
-          subjectFilter !== 'all'
-            ? subjectFilter
-            : activeEx?.subjectId || activeSubjects[0]?.id || 'struct_analysis'
-        }
-        settings={state.settings}
-        onSaveAiConfig={onSaveAiConfig}
-        onBatchImport={onBatchImportPdfImages}
-        onClose={() => setPdfModalOpen(false)}
-      />
     </div>
   );
 };
