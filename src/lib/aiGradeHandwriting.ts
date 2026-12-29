@@ -9,33 +9,70 @@ export interface GradeHandwritingResult {
 }
 
 /**
+ * Truncates text to roughly `maxVisualLen` visible characters without ever slicing
+ * inside an inline `$...$` LaTeX expression (so KaTeX always renders cleanly).
+ */
+function truncateMathSafe(text: string, maxVisualLen = 46): string {
+  const tokens = text.split(/(\$[^$\n]+\$)/g).filter(Boolean);
+  let out = '';
+  let visualLen = 0;
+
+  for (const tok of tokens) {
+    const isMath = tok.startsWith('$') && tok.endsWith('$') && tok.length > 2;
+    if (isMath) {
+      // Count a math expression as ~6 visual characters so formulas aren't unfairly chopped
+      const approxLen = Math.min(12, Math.max(4, Math.round((tok.length - 2) / 3)));
+      if (visualLen + approxLen > maxVisualLen + 6 && out.length > 0) {
+        return `${out.replace(/[，、：:(\s]+$/, '')}…`;
+      }
+      out += tok;
+      visualLen += approxLen;
+    } else {
+      const remaining = maxVisualLen - visualLen;
+      if (remaining <= 0) {
+        return `${out.replace(/[，、：:(\s]+$/, '')}…`;
+      }
+      if (tok.length > remaining) {
+        return `${(out + tok.slice(0, remaining)).replace(/[，、：:(\s]+$/, '')}…`;
+      }
+      out += tok;
+      visualLen += tok.length;
+    }
+  }
+  return out;
+}
+
+function cleanStepLine(line: string): string {
+  return line
+    .replace(/^>\s*\[!\w+\]\s*/i, '')
+    .replace(/^>\s*/, '')
+    .replace(/^[-*•\d.、()（）]+\s*/, '')
+    .replace(/\*\*/g, '')
+    .trim();
+}
+
+/**
  * Splits a question's SOP text into concise, tappable checklist items for 3-second mistake tagging.
  */
 export function parseSopSteps(sopText: string, trapText?: string): string[] {
   const rawLines = (sopText || '')
     .split(/\n+/)
-    .map((l) =>
-      l
-        .replace(/^[-*•\d.、()（）]+\s*/, '')
-        .replace(/\*\*/g, '')
-        .trim()
-    )
+    .map(cleanStepLine)
     .filter((l) => l.length >= 4);
 
   const steps: string[] = [];
   for (const line of rawLines) {
     if (steps.length >= 6) break;
-    const clipped = line.length > 42 ? `${line.slice(0, 40)}…` : line;
-    steps.push(clipped);
+    steps.push(truncateMathSafe(line, 44));
   }
 
   if (trapText && trapText.trim().length >= 4 && steps.length < 7) {
     const firstTrap = trapText
       .split(/\n+/)
-      .map((l) => l.replace(/^[-*•⚠️]+\s*/, '').replace(/\*\*/g, '').trim())
+      .map((l) => cleanStepLine(l).replace(/^[⚠️🚨❌]+\s*/, '').trim())
       .find((l) => l.length >= 4);
     if (firstTrap) {
-      steps.push(`⚠️ 避雷：${firstTrap.length > 36 ? `${firstTrap.slice(0, 34)}…` : firstTrap}`);
+      steps.push(`⚠️ 避雷：${truncateMathSafe(firstTrap, 36)}`);
     }
   }
 

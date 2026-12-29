@@ -127,3 +127,24 @@ export const RichContent: React.FC<RichContentProps> = ({ content, className = '
     />
   );
 };
+
+/** Lightweight inline KaTeX + bold renderer safe to place inside <button> or pill chips */
+export const InlineRichContent: React.FC<RichContentProps> = ({ content, className = '' }) => {
+  const html = useMemo(() => {
+    if (!content) return '';
+    const normalized = stripNotebookCitations(
+      String(content)
+        .replace(/\\\\?\(([\s\S]*?)\\\\?\)/g, (_, inner: string) => `$${inner.trim()}$`)
+        .replace(/\\\\?\[([\s\S]*?)\\\\?\]/g, (_, inner: string) => `$${inner.trim()}$`)
+        .replace(/\$\$([\s\S]*?)\$\$/g, (_, inner: string) => `$${inner.trim()}$`)
+    );
+    return renderInlineChunk(normalized);
+  }, [content]);
+
+  return (
+    <span
+      className={`break-words ${className}`}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+};

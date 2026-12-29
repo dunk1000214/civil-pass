@@ -48,7 +48,7 @@ import {
   previewExampleSchedule
 } from '../lib/srs';
 import { BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
-import { RichContent } from './RichContent';
+import { InlineRichContent, RichContent } from './RichContent';
 import { ScratchpadCanvas } from './ScratchpadCanvas';
 
 interface PracticeViewProps {
@@ -945,7 +945,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                                 }`}
                               >
                                 {active ? '✓ ' : '+ '}
-                                {tag}
+                                <InlineRichContent content={tag} />
                               </button>
                             );
                           })}
@@ -1664,7 +1664,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                             }`}
                           >
                             {active ? '✓ ' : '+ '}
-                            {tag}
+                            <InlineRichContent content={tag} />
                           </button>
                         );
                       })}
