@@ -66,6 +66,7 @@ interface PracticeViewProps {
     newSubjectId: SubjectId,
     newSubSubject?: string
   ) => void;
+  onChangeExamplesChapter: (ids: string[], newChapter: string) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onUpdateExampleNote: (exampleId: string, note: string) => void;
   onOpenPdfCropper: (defaultSubjectId: SubjectId) => void;
@@ -81,6 +82,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   initialBossOnly = false,
   onRateExample,
   onChangeExamplesSubject,
+  onChangeExamplesChapter,
   onUpdateExampleImage,
   onUpdateExampleNote,
   onOpenPdfCropper,
@@ -126,6 +128,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [poolGroupFilter, setPoolGroupFilter] = useState<string>('all');
   const [poolChapterFilter, setPoolChapterFilter] = useState<string>('all');
   const [batchTarget, setBatchTarget] = useState<string>('struct_design::鋼構');
+  const [batchChapter, setBatchChapter] = useState<string>('CH2');
 
   const defaultSeconds = mode === 'skeleton' ? 10 * 60 : 25 * 60;
   const [secondsLeft, setSecondsLeft] = useState<number>(defaultSeconds);
@@ -600,6 +603,52 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     ))}
                   </select>
                 )}
+                <select
+                  value={resolveDisplayChapter(activeEx)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      const typed = window.prompt(
+                        '請輸入自訂章節名稱（例如：CH2、CH5 剪力設計）：',
+                        resolveDisplayChapter(activeEx)
+                      );
+                      if (typed && typed.trim()) {
+                        onChangeExamplesChapter([activeEx.id], typed.trim());
+                      }
+                    } else {
+                      onChangeExamplesChapter([activeEx.id], val);
+                    }
+                  }}
+                  aria-label="修改此題章節"
+                  title="點擊可直接修改此題所屬章節（如 CH2）"
+                  className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)] cursor-pointer max-w-[140px]"
+                >
+                  {Array.from(
+                    new Set([
+                      resolveDisplayChapter(activeEx),
+                      'CH1',
+                      'CH2',
+                      'CH3',
+                      'CH4',
+                      'CH5',
+                      'CH6',
+                      'CH7',
+                      'CH8',
+                      'CH9',
+                      'CH10',
+                      'CH11',
+                      'CH12',
+                      '歷屆考題',
+                      '綜合題型',
+                      ...availableChapters
+                    ])
+                  ).map((ch) => (
+                    <option key={ch} value={ch}>
+                      {ch}
+                    </option>
+                  ))}
+                  <option value="__custom__">＋ 自訂章節名稱...</option>
+                </select>
                 {activeEx.typeIndex > activeEx.totalTypes / 2 && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--primary)] font-medium">
                     後段防盲點
@@ -1171,6 +1220,49 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--error)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> 刪除
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border)]/60">
+                  <select
+                    value={batchChapter}
+                    onChange={(e) => setBatchChapter(e.target.value)}
+                    className="flex-1 min-w-[130px] px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--fg)]"
+                  >
+                    {Array.from(
+                      new Set([
+                        'CH1',
+                        'CH2',
+                        'CH3',
+                        'CH4',
+                        'CH5',
+                        'CH6',
+                        'CH7',
+                        'CH8',
+                        'CH9',
+                        'CH10',
+                        'CH11',
+                        'CH12',
+                        '歷屆考題',
+                        '綜合題型',
+                        ...availableChapters
+                      ])
+                    ).map((ch) => (
+                      <option key={ch} value={ch}>
+                        改至章節：{ch}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={selectedIds.size === 0}
+                    onClick={() => {
+                      const ids = Array.from(selectedIds);
+                      onChangeExamplesChapter(ids, batchChapter);
+                      setSelectedIds(new Set());
+                      setSelectMode(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--primary)] text-[var(--primary)] text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    改章節
                   </button>
                 </div>
               </div>

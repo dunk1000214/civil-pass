@@ -727,6 +727,20 @@ export default function App() {
     showNotice(`已將 ${ids.length} 題盲測例題改歸類至「${label}」！`);
   };
 
+  const handleChangeExamplesChapter = (ids: string[], newChapter: string) => {
+    const cleanCh = newChapter.trim();
+    if (!cleanCh) return;
+    const idSet = new Set(ids);
+    const now = new Date().toISOString();
+    updateState((prev) => ({
+      ...prev,
+      examples: prev.examples.map((ex) =>
+        idSet.has(ex.id) ? { ...ex, chapter: cleanCh, updatedAt: now } : ex
+      )
+    }));
+    showNotice(`已將 ${ids.length} 題改歸類至章節「${cleanCh}」！`);
+  };
+
   const handleUpdateExampleImage = (exampleId: string, imageData: string | undefined) => {
     const now = new Date().toISOString();
     updateState((prev) => ({
@@ -1203,6 +1217,7 @@ export default function App() {
             initialBossOnly={practiceBossPreset}
             onRateExample={handleRateExample}
             onChangeExamplesSubject={handleChangeExamplesSubject}
+            onChangeExamplesChapter={handleChangeExamplesChapter}
             onUpdateExampleImage={handleUpdateExampleImage}
             onUpdateExampleNote={handleUpdateExampleNote}
             onOpenPdfCropper={(subjectId) => {
