@@ -84,15 +84,17 @@ function buildBatchPrompt(pages: VisionPageInput[], candidateLabels: string[]): 
   return `你是台灣土木技師補習班講義的視覺排版分析師。
 ${multi ? `接下來依序附上 ${pages.length} 張講義頁（頁碼分別為：${pageListText}），每張圖前都會標註「【第 X 頁】」。` : `請檢視這張講義頁（第 ${pages[0].pageNum} 頁）。`}
 請找出每頁所有「例題 / 範例 / 考題 / 習題」的【純題目區域】：
-1. 每個框【必須包含】題號、完整題目文字、已知條件與緊鄰的結構/斷面/幾何圖表。
-2. 每個框【嚴格排除】解答區（「【解】」、「解：」、「Sol:」、「詳解」以下全部排除）。
-3. 若該頁無新題目（只有觀念或解答），該頁不要輸出任何項目。
-4. box_2d 為該頁內 [ymin, xmin, ymax, xmax]，範圍 0～1000 整數，留少量邊距避免切字。
-5. label 填寫畫面上看到的精確題號（例如「例題2-14」、「例題 8-3」）。${hintList}
+1. 每個框【必須完整包含】題號、全部小題文字、已知條件，以及題目下方或旁邊所有緊鄰的【結構圖、T型梁/斷面圖、剪力圖/彎矩圖、尺寸標註（如 a, b, c, CL）與附表】！
+2. 寧可多留一點空白，【絕對不要切斷附圖或最右邊的文字】！若題目下方緊接著附圖，ymax 務必延伸到「整張附圖與圖底標註完全結束後」的空白處，直到真正出現「【解】」、「解：」、「Sol:」之前。
+3. 每個框【嚴格排除】解答區（「【解】」、「解：」、「Sol:」、「詳解」以下全部排除）。
+4. 講義多為全幅寬度排版，xmin 請靠近左緣（約 15～45）、xmax 請靠近右緣（約 955～985），避免最右側文字被裁切。
+5. 若該頁無新題目（只有觀念或解答），該頁不要輸出任何項目。
+6. box_2d 為該頁內 [ymin, xmin, ymax, xmax]，範圍 0～1000 整數。
+7. label 填寫畫面上看到的精確題號（例如「例題2-14」、「範例 1」、「例題 8-3」）。${hintList}
 
 嚴格只回傳 JSON 陣列（勿加說明文字）：
 [
-  {"page": ${pages[0].pageNum}, "label": "例題2-1", "box_2d": [120, 40, 420, 960]}
+  {"page": ${pages[0].pageNum}, "label": "例題2-1", "box_2d": [110, 25, 480, 975]}
 ]`;
 }
 
@@ -125,7 +127,7 @@ function parseJsonBoxes(rawText: string, defaultPageNum: number): DetectedQuesti
       : null;
   if (!Array.isArray(arr)) return [];
 
-  return arr
+  const boxes = arr
     .map((item): DetectedQuestionBox | null => {
       if (!item || typeof item !== 'object') return null;
       const obj = item as Record<string, unknown>;
@@ -148,6 +150,27 @@ function parseJsonBoxes(rawText: string, defaultPageNum: number): DetectedQuesti
       };
     })
     .filter((x): x is DetectedQuestionBox => x !== null);
+
+  // Apply generous safety padding so rightmost Chinese characters and bottom diagrams are never clipped,
+  // while ensuring boxes on the same page don't overlap each other vertically.
+  return boxes.map((box) => {
+    const [ymin, xmin, ymax, xmax] = box.box_2d;
+    const nextBoxTop = boxes
+      .filter((other) => other !== box && other.pageNum === box.pageNum && other.box_2d[0] > ymin)
+      .reduce((minTop, other) => Math.min(minTop, other.box_2d[0]), 992);
+
+    const padYmin = Math.max(8, ymin - 12);
+    const padXmin = Math.max(10, xmin - 26);
+    // Full-width textbook boxes often clip the last 1-2 characters on the right -> snap wide boxes near right margin
+    const padXmax =
+      xmax >= 780 ? Math.min(990, Math.max(xmax + 38, 975)) : Math.min(990, xmax + 34);
+    const padYmax = Math.min(992, Math.min(nextBoxTop - 6, ymax + 26));
+
+    return {
+      ...box,
+      box_2d: [padYmin, padXmin, Math.max(padYmin + 20, padYmax), padXmax]
+    };
+  });
 }
 
 async function callGeminiBatch(

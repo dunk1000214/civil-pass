@@ -378,11 +378,76 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
         await page.render({ canvasContext: ctx, viewport, canvas: pageCanvas }).promise;
 
+        // Helper: counts real dark-ink pixels (luminance < 160, ignoring light-gray watermarks like 九華)
+        const countDarkPixelsInRow = (
+          imgData: Uint8ClampedArray,
+          rowWidth: number,
+          rowIdx: number
+        ): number => {
+          const offset = rowIdx * rowWidth * 4;
+          let dark = 0;
+          for (let x = 0; x < rowWidth; x += 2) {
+            const i = offset + x * 4;
+            const lum = imgData[i] * 0.299 + imgData[i + 1] * 0.587 + imgData[i + 2] * 0.114;
+            if (lum < 160) dark++;
+          }
+          return dark;
+        };
+
         for (const box of pageBoxList) {
           const sx = Math.round((box.xmin / 1000) * pageCanvas.width);
           const sy = Math.round((box.ymin / 1000) * pageCanvas.height);
           const sw = Math.max(20, Math.round(((box.xmax - box.xmin) / 1000) * pageCanvas.width));
-          const sh = Math.max(20, Math.round(((box.ymax - box.ymin) / 1000) * pageCanvas.height));
+          let sh = Math.max(20, Math.round(((box.ymax - box.ymin) / 1000) * pageCanvas.height));
+
+          // Pixel-level Diagram Guard: if bottom edge slices through dark ink (e.g. a T-beam / shear diagram),
+          // scan downward until a clean whitespace gap (14 consecutive blank rows) so diagrams are never cut in half!
+          if (box.source === 'ai') {
+            const nextBoxTopPx = pageBoxList
+              .filter((other) => other.id !== box.id && other.ymin > box.ymin)
+              .reduce(
+                (minY, other) => Math.min(minY, Math.round((other.ymin / 1000) * pageCanvas.height) - 8),
+                pageCanvas.height - 6
+              );
+            const curBottom = Math.min(pageCanvas.height - 1, sy + sh);
+            const maxScanBottom = Math.min(
+              nextBoxTopPx,
+              Math.min(pageCanvas.height - 4, curBottom + Math.round(pageCanvas.height * 0.24))
+            );
+            const scanStart = Math.max(sy, curBottom - 4);
+            const scanH = maxScanBottom - scanStart;
+            if (scanH > 16) {
+              try {
+                const strip = ctx.getImageData(sx, scanStart, sw, scanH);
+                const borderHitsInk =
+                  countDarkPixelsInRow(strip.data, sw, 0) >= 3 ||
+                  countDarkPixelsInRow(strip.data, sw, 2) >= 3 ||
+                  countDarkPixelsInRow(strip.data, sw, 4) >= 3;
+                if (borderHitsInk) {
+                  let cleanRun = 0;
+                  let bestEndRow = scanH - 1;
+                  for (let r = 4; r < scanH; r++) {
+                    if (countDarkPixelsInRow(strip.data, sw, r) < 2) {
+                      cleanRun++;
+                      if (cleanRun >= 14) {
+                        bestEndRow = r - 6; // keep subtle bottom margin
+                        break;
+                      }
+                    } else {
+                      cleanRun = 0;
+                    }
+                  }
+                  const extendedBottom = scanStart + bestEndRow;
+                  if (extendedBottom > curBottom) {
+                    sh = extendedBottom - sy;
+                  }
+                }
+              } catch {
+                // ignore getImageData errors
+              }
+            }
+          }
+
           const maxW = 860;
           const outScale = sw > maxW ? maxW / sw : 1;
           const out = document.createElement('canvas');
