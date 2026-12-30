@@ -220,8 +220,140 @@ export const TodayView: React.FC<TodayViewProps> = ({
     }
   ];
 
+  const realityBannerTone =
+    reality.urgency === 'critical'
+      ? 'bg-gradient-to-r from-rose-500/12 via-[var(--card)] to-amber-500/10 border-rose-500/45'
+      : reality.urgency === 'tight'
+        ? 'bg-gradient-to-r from-amber-500/12 via-[var(--card)] to-orange-500/8 border-amber-500/45'
+        : 'bg-gradient-to-r from-sky-500/10 via-[var(--card)] to-emerald-500/8 border-[var(--primary)]/35';
+
+  const realityAccentText =
+    reality.urgency === 'critical'
+      ? 'text-rose-600 dark:text-rose-400'
+      : reality.urgency === 'tight'
+        ? 'text-amber-600 dark:text-amber-400'
+        : 'text-[var(--primary)]';
+
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Top Pinned Reality Exam Countdown Banner — Impossible to Miss! */}
+      <section className={`p-3.5 sm:p-4 rounded-2xl border shadow-xs space-y-2.5 ${realityBannerTone}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${urgencyBadgeCls}`}
+              >
+                <Clock className="w-3 h-3 shrink-0" />
+                實戰倒數
+              </span>
+              <span className="text-xs text-[var(--muted)] tabular-nums">
+                距考 <strong className="text-[var(--fg)]">{reality.daysLeft}</strong> 天（{reality.weeksLeft} 週）
+              </span>
+              <span className="text-xs text-[var(--muted)] opacity-50">·</span>
+              <span className="text-[11px] text-[var(--muted)] tabular-nums">
+                已扣育兒／雜事 {reality.bufferPct}%
+              </span>
+            </div>
+
+            <div className="flex items-baseline gap-2.5 flex-wrap">
+              <div className="flex items-baseline gap-1">
+                <span className="text-xs font-semibold text-[var(--muted)]">實戰僅剩</span>
+                <span className={`text-2xl sm:text-3xl font-black tracking-tight tabular-nums ${realityAccentText}`}>
+                  {reality.netHours}
+                </span>
+                <span className="text-sm font-bold text-[var(--fg)]">小時</span>
+              </div>
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[var(--card)]/90 border border-[var(--border)] text-[var(--fg)] tabular-nums">
+                {reality.activeSubjectCount} 科平均每科{' '}
+                <span className={realityAccentText}>{reality.hoursPerSubject}h</span>
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowHoursEditor((v) => !v)}
+            className="tap-scale shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--card)]/90 border border-[var(--border)] hover:border-[var(--primary)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+            title="微調你的平日／假日真實讀書時數"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {showHoursEditor ? '收合' : '調時數'}
+          </button>
+        </div>
+
+        <div className="space-y-1">
+          <div className="h-2 rounded-full bg-[var(--border)]/80 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                reality.urgency === 'critical'
+                  ? 'bg-rose-500'
+                  : reality.urgency === 'tight'
+                    ? 'bg-amber-500'
+                    : 'bg-[var(--primary)]'
+              }`}
+              style={{ width: `${Math.max(6, reality.sufficiencyPct)}%` }}
+            />
+          </div>
+          <p className="text-xs font-medium text-[var(--fg)]/85 leading-snug">
+            {reality.wakeUpLine}
+          </p>
+        </div>
+
+        {showHoursEditor && (
+          <div className="pt-2.5 border-t border-[var(--border)] grid grid-cols-3 gap-2 text-xs">
+            <label className="space-y-1">
+              <span className="block text-[11px] text-[var(--muted)]">平日每晚(h)</span>
+              <select
+                value={reality.weekdayHours}
+                onChange={(e) =>
+                  onPatchSettings({ weekdayStudyHours: parseFloat(e.target.value) })
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-semibold tabular-nums"
+              >
+                {[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].map((v) => (
+                  <option key={v} value={v}>
+                    {v} 小時
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] text-[var(--muted)]">假日每天(h)</span>
+              <select
+                value={reality.weekendHours}
+                onChange={(e) =>
+                  onPatchSettings({ weekendStudyHours: parseFloat(e.target.value) })
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-semibold tabular-nums"
+              >
+                {[0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4].map((v) => (
+                  <option key={v} value={v}>
+                    {v} 小時
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] text-[var(--muted)]">雜事/累倒折損</span>
+              <select
+                value={reality.bufferPct}
+                onChange={(e) =>
+                  onPatchSettings({ studyBufferPct: parseInt(e.target.value, 10) })
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-semibold tabular-nums"
+              >
+                {[0, 10, 15, 20, 25, 30, 40].map((v) => (
+                  <option key={v} value={v}>
+                    {v}%
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+      </section>
+
       {/* Top Mode Switcher: Dedicated Companion Base (Default) vs Today's Study Menu */}
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--card)] border border-[var(--border)]">
         <button
@@ -507,113 +639,6 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
-          </section>
-
-          {/* 2. Reality Exam Countdown Card (Cleanly below the Digimon Base) */}
-          <section className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--border)] space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-0.5 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap text-xs text-[var(--muted)]">
-                  <Clock className="w-3.5 h-3.5 text-[var(--warning)] shrink-0" />
-                  <span>
-                    距離考試{' '}
-                    <strong className="text-[var(--fg)] tabular-nums">{reality.daysLeft}</strong> 天（僅{' '}
-                    {reality.weeksLeft} 週）
-                  </span>
-                  <span className="opacity-45">·</span>
-                  <span>扣掉育兒／雜事折損 {reality.bufferPct}%</span>
-                </div>
-                <div className="flex items-baseline gap-2 flex-wrap">
-                  <span className="text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums text-[var(--fg)]">
-                    實戰僅剩 {reality.netHours} 小時
-                  </span>
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-bold tabular-nums ${urgencyBadgeCls}`}
-                  >
-                    {reality.activeSubjectCount} 科平均每科 {reality.hoursPerSubject}h
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowHoursEditor((v) => !v)}
-                className="tap-scale shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-                title="微調你的平日／假日真實讀書時數"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                {showHoursEditor ? '收合' : '調時數'}
-              </button>
-            </div>
-
-            <div className="space-y-1">
-              <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    reality.urgency === 'critical'
-                      ? 'bg-rose-500'
-                      : reality.urgency === 'tight'
-                        ? 'bg-amber-500'
-                        : 'bg-[var(--primary)]'
-                  }`}
-                  style={{ width: `${Math.max(6, reality.sufficiencyPct)}%` }}
-                />
-              </div>
-              <p className="text-xs text-[var(--muted)] leading-relaxed">{reality.wakeUpLine}</p>
-            </div>
-
-            {showHoursEditor && (
-              <div className="pt-2.5 border-t border-[var(--border)] grid grid-cols-3 gap-2 text-xs">
-                <label className="space-y-1">
-                  <span className="block text-[11px] text-[var(--muted)]">平日每晚(h)</span>
-                  <select
-                    value={reality.weekdayHours}
-                    onChange={(e) =>
-                      onPatchSettings({ weekdayStudyHours: parseFloat(e.target.value) })
-                    }
-                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
-                  >
-                    {[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].map((v) => (
-                      <option key={v} value={v}>
-                        {v} 小時
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[11px] text-[var(--muted)]">假日每天(h)</span>
-                  <select
-                    value={reality.weekendHours}
-                    onChange={(e) =>
-                      onPatchSettings({ weekendStudyHours: parseFloat(e.target.value) })
-                    }
-                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
-                  >
-                    {[0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4].map((v) => (
-                      <option key={v} value={v}>
-                        {v} 小時
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-[11px] text-[var(--muted)]">雜事/累倒折損</span>
-                  <select
-                    value={reality.bufferPct}
-                    onChange={(e) =>
-                      onPatchSettings({ studyBufferPct: parseInt(e.target.value, 10) })
-                    }
-                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-semibold tabular-nums"
-                  >
-                    {[0, 10, 15, 20, 25, 30, 40].map((v) => (
-                      <option key={v} value={v}>
-                        {v}%
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
           </section>
         </>
       ) : (

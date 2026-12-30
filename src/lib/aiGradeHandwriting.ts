@@ -141,16 +141,16 @@ function extractMemoSuggestion(markdown: string): string {
 async function gradeViaGemini(
   apiKey: string,
   prompt: string,
-  scratchpadDataUrl: string,
+  scratchpadDataUrl?: string,
   questionImageUrl?: string
 ): Promise<{ text: string; model: string }> {
-  const scratchPart = splitDataUrl(scratchpadDataUrl);
-  if (!scratchPart) throw new Error('手寫草稿圖片格式錯誤');
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
 
-  const parts: Array<Record<string, unknown>> = [
-    { text: prompt },
-    { inlineData: { mimeType: scratchPart.mimeType, data: scratchPart.base64 } }
-  ];
+  if (scratchpadDataUrl) {
+    const scratchPart = splitDataUrl(scratchpadDataUrl);
+    if (!scratchPart) throw new Error('手寫草稿圖片格式錯誤');
+    parts.push({ inlineData: { mimeType: scratchPart.mimeType, data: scratchPart.base64 } });
+  }
 
   if (questionImageUrl && questionImageUrl.startsWith('data:image/')) {
     const qPart = splitDataUrl(questionImageUrl);
@@ -225,13 +225,13 @@ async function gradeViaOpenAICompatible(
   apiKey: string,
   model: string,
   prompt: string,
-  scratchpadDataUrl: string,
+  scratchpadDataUrl?: string,
   questionImageUrl?: string
 ): Promise<string> {
-  const content: Array<Record<string, unknown>> = [
-    { type: 'text', text: prompt },
-    { type: 'image_url', image_url: { url: scratchpadDataUrl } }
-  ];
+  const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
+  if (scratchpadDataUrl) {
+    content.push({ type: 'image_url', image_url: { url: scratchpadDataUrl } });
+  }
   if (questionImageUrl && (questionImageUrl.startsWith('data:image/') || questionImageUrl.startsWith('http'))) {
     content.push({ type: 'image_url', image_url: { url: questionImageUrl } });
   }
@@ -438,6 +438,108 @@ export async function gradeCardHandwritingWithAI(
           feedbackMarkdown: text,
           memoSuggestion: extractMemoSuggestion(text),
           providerLabel: 'OpenRouter Vision'
+        };
+      } catch (e) {
+        errors.push(`OpenRouter: ${e instanceof Error ? e.message : '失敗'}`);
+      }
+    }
+  }
+
+  if (!triedAny) {
+    throw new Error('尚未設定 AI API Key（請先到「設定」或「PDF 智慧切題」填入 Gemini / Groq Key）');
+  }
+  throw new Error(`AI 批改失敗：${errors.join('；')}`);
+}
+
+function buildCardTextGradePrompt(card: StudyCard, typedAnswer: string): string {
+  const subj = getSubjectById(card.subjectId).name;
+  return `你是台灣土木技師專技高考的閱卷委員兼背科教練。
+學生剛剛針對以下「${subj}」記憶／申論／公式卡片，用鍵盤「打字默寫」作答。
+注意：學生練習時常會用簡寫、條列關鍵字或口語表達核心觀念，只要專業意思與關鍵得分詞正確就應給予肯定。
+
+【題目（卡片正面）】
+${card.front}
+
+【學生的打字默寫作答】
+${typedAnswer.trim()}
+
+【標準答案／考場得分重點（卡片背面）】
+${card.back}
+${card.visualExplain ? `\n【補充白話理解】\n${card.visualExplain.slice(0, 600)}` : ''}
+
+請用繁體中文、精準且具鼓勵性地批改學生的作答，嚴格依照以下 4 段格式輸出：
+1. **🎯 考場預估掌握度**：（給一個百分比與 1 句總評，例如：約 80% — 核心步驟都對了，補上 1 個規範數值就穩拿高分！）
+2. **✅ 已答對的得分關鍵字**：（條列學生已經答對的專有名詞、步驟、公式或關鍵條件）
+3. **🔍 漏寫／寫錯的扣分點**：（對照標準答案，明確點出少了哪幾個關鍵得分詞、規範數值或因果順序，條列 2～3 點即可）
+4. **📌 考場防忘提醒**：（最後一行務必以「防呆金句：」開頭，給一句 35 字以內最容易記住的口訣或提醒）`;
+}
+
+/**
+ * Grades a student's typed flashcard/essay/formula recall against the card's front & back
+ * (fast text-only grading with automatic dynamic Gemini model discovery & Groq/OpenRouter fallback).
+ */
+export async function gradeCardTextWithAI(
+  card: StudyCard,
+  typedAnswer: string,
+  settings: UserSettings
+): Promise<GradeHandwritingResult> {
+  if (!typedAnswer.trim()) {
+    throw new Error('請先輸入你的默寫內容再送出批改');
+  }
+  const prompt = buildCardTextGradePrompt(card, typedAnswer);
+
+  const preferred: AiVisionProvider = settings.aiVisionProvider || 'gemini';
+  const order: AiVisionProvider[] = [
+    preferred,
+    ...(['gemini', 'groq', 'openrouter'] as AiVisionProvider[]).filter((p) => p !== preferred)
+  ];
+
+  const errors: string[] = [];
+  let triedAny = false;
+
+  for (const prov of order) {
+    if (prov === 'gemini' && settings.geminiApiKey?.trim()) {
+      triedAny = true;
+      try {
+        const { text, model } = await gradeViaGemini(settings.geminiApiKey.trim(), prompt);
+        return {
+          feedbackMarkdown: text,
+          memoSuggestion: extractMemoSuggestion(text),
+          providerLabel: `Gemini (${model})`
+        };
+      } catch (e) {
+        errors.push(`Gemini: ${e instanceof Error ? e.message : '失敗'}`);
+      }
+    } else if (prov === 'groq' && settings.groqApiKey?.trim()) {
+      triedAny = true;
+      try {
+        const text = await gradeViaOpenAICompatible(
+          'https://api.groq.com/openai/v1/chat/completions',
+          settings.groqApiKey.trim(),
+          'meta-llama/llama-4-scout-17b-16e-instruct',
+          prompt
+        );
+        return {
+          feedbackMarkdown: text,
+          memoSuggestion: extractMemoSuggestion(text),
+          providerLabel: 'Groq'
+        };
+      } catch (e) {
+        errors.push(`Groq: ${e instanceof Error ? e.message : '失敗'}`);
+      }
+    } else if (prov === 'openrouter' && settings.openrouterApiKey?.trim()) {
+      triedAny = true;
+      try {
+        const text = await gradeViaOpenAICompatible(
+          'https://openrouter.ai/api/v1/chat/completions',
+          settings.openrouterApiKey.trim(),
+          'google/gemini-2.0-flash-exp:free',
+          prompt
+        );
+        return {
+          feedbackMarkdown: text,
+          memoSuggestion: extractMemoSuggestion(text),
+          providerLabel: 'OpenRouter'
         };
       } catch (e) {
         errors.push(`OpenRouter: ${e instanceof Error ? e.message : '失敗'}`);

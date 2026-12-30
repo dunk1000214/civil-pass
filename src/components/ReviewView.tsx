@@ -5,6 +5,7 @@ import {
   HelpCircle,
   Image as ImageIcon,
   ImagePlus,
+  Keyboard,
   Lightbulb,
   Loader2,
   PenTool,
@@ -22,7 +23,8 @@ import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/su
 import { buildVisualSearchUrls } from '../lib/aiExplain';
 import {
   GradeHandwritingResult,
-  gradeCardHandwritingWithAI
+  gradeCardHandwritingWithAI,
+  gradeCardTextWithAI
 } from '../lib/aiGradeHandwriting';
 import { todayISO } from '../lib/date';
 import { compressImageFile } from '../lib/imageStitch';
@@ -82,7 +84,10 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [currentCardId, setCurrentCardId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState<boolean>(false);
   const [showScratchpad, setShowScratchpad] = useState<boolean>(false);
+  const [showTypedRecall, setShowTypedRecall] = useState<boolean>(false);
+  const [typedAnswer, setTypedAnswer] = useState<string>('');
   const [scratchpadFullscreen, setScratchpadFullscreen] = useState<boolean>(false);
+  const [splitPaneMode, setSplitPaneMode] = useState<'type' | 'draw'>('draw');
   const [splitLayout, setSplitLayout] = useState<'vertical' | 'horizontal'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'horizontal' : 'vertical'
   );
@@ -141,6 +146,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   useEffect(() => {
     setCardAiGradeResult(null);
     setCardAiGradeError(null);
+    setTypedAnswer('');
   }, [currentCard?.id]);
 
   const handleAiGradeCard = async (canvasDataUrl: string) => {
@@ -149,6 +155,20 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     setCardAiGradeError(null);
     try {
       const result = await gradeCardHandwritingWithAI(currentCard, canvasDataUrl, state.settings);
+      setCardAiGradeResult(result);
+    } catch (err) {
+      setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
+    } finally {
+      setCardAiGrading(false);
+    }
+  };
+
+  const handleAiGradeCardText = async () => {
+    if (!currentCard || cardAiGrading || !typedAnswer.trim()) return;
+    setCardAiGrading(true);
+    setCardAiGradeError(null);
+    try {
+      const result = await gradeCardTextWithAI(currentCard, typedAnswer, state.settings);
       setCardAiGradeResult(result);
     } catch (err) {
       setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
@@ -553,15 +573,95 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 </div>
               )}
 
-              {/* Built-in Hand-Writing Recall Scratchpad + AI Grading for Memorization & Essay Cards */}
+              {/* Built-in Typed & Hand-Writing Recall + AI Grading for Memorization & Essay Cards */}
               <div className="pt-1 space-y-2.5">
-                {showScratchpad ? (
+                {showTypedRecall ? (
+                  <div className="p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--primary)]/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--primary)]">
+                        <Keyboard className="w-4 h-4" /> 打字默寫區（條列關鍵字即可）
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowTypedRecall(false);
+                            setSplitPaneMode('draw');
+                            setScratchpadFullscreen(true);
+                          }}
+                          className="tap-scale inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                        >
+                          <PenTool className="w-3 h-3" /> 改畫示意圖
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowTypedRecall(false)}
+                          className="text-xs text-[var(--muted)] hover:text-[var(--fg)] px-1.5 py-0.5 cursor-pointer"
+                        >
+                          收合
+                        </button>
+                      </div>
+                    </div>
+
+                    <textarea
+                      value={typedAnswer}
+                      onChange={(e) => setTypedAnswer(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && typedAnswer.trim() && !cardAiGrading) {
+                          e.preventDefault();
+                          handleAiGradeCardText();
+                        }
+                      }}
+                      rows={4}
+                      placeholder="直接打下你記得的步驟、專有名詞、規範數值或口訣…（Ctrl+Enter 快速送 AI 批改）"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] focus:border-[var(--primary)] focus:outline-none text-sm text-[var(--fg)] leading-relaxed resize-y"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={cardAiGrading || !typedAnswer.trim()}
+                          onClick={handleAiGradeCardText}
+                          className="tap-scale inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-bold disabled:opacity-45 cursor-pointer"
+                        >
+                          {cardAiGrading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-4 h-4" />
+                          )}
+                          {cardAiGrading ? 'AI 批改中…' : 'AI 批改默寫'}
+                        </button>
+                        {typedAnswer && (
+                          <button
+                            type="button"
+                            onClick={() => setTypedAnswer('')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                          >
+                            清空
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSplitPaneMode('type');
+                          setScratchpadFullscreen(true);
+                        }}
+                        className="text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--primary)] cursor-pointer"
+                      >
+                        分割對照模式 ↗
+                      </button>
+                    </div>
+                  </div>
+                ) : showScratchpad ? (
                   <ScratchpadCanvas
                     resetKey={currentCard.id}
                     aiGrading={cardAiGrading}
                     onRequestAiGrade={handleAiGradeCard}
                     onToggleFullscreen={() => {
                       setShowScratchpad(false);
+                      setSplitPaneMode('draw');
                       setScratchpadFullscreen(true);
                     }}
                     onClose={() => setShowScratchpad(false)}
@@ -570,17 +670,27 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => setScratchpadFullscreen(true)}
-                      className="tap-scale flex-1 min-w-[210px] min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/50 hover:border-[var(--primary)] text-xs sm:text-sm font-bold text-[var(--primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => setShowTypedRecall(true)}
+                      className="tap-scale flex-1 min-w-[165px] min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/50 hover:border-[var(--primary)] text-xs sm:text-sm font-bold text-[var(--primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <PenTool className="w-4 h-4" /> 手寫默寫＋AI 批改（分割對照）
+                      <Keyboard className="w-4 h-4" /> 打字默寫＋AI 批改
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSplitPaneMode('draw');
+                        setScratchpadFullscreen(true);
+                      }}
+                      className="tap-scale flex-1 min-w-[165px] min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs sm:text-sm font-semibold text-[var(--fg)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <PenTool className="w-4 h-4 text-[var(--primary)]" /> 手寫／畫圖（分割）
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowScratchpad(true)}
                       className="tap-scale min-h-[42px] px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--muted)] hover:text-[var(--fg)] inline-flex items-center justify-center cursor-pointer"
                     >
-                      頁內展開
+                      頁內手寫
                     </button>
                   </div>
                 )}
@@ -1206,20 +1316,90 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               )}
             </div>
 
-            {/* Pane 2: Locked Full-Height Scratchpad */}
+            {/* Pane 2: Locked Full-Height Scratchpad or Typed Recall */}
             <div
-              className={`min-h-0 ${
+              className={`min-h-0 flex flex-col gap-2 ${
                 splitLayout === 'horizontal' ? 'w-[56%] h-full' : 'h-[60%] w-full'
               }`}
             >
-              <ScratchpadCanvas
-                resetKey={currentCard.id}
-                fillHeight
-                isFullscreen
-                aiGrading={cardAiGrading}
-                onRequestAiGrade={handleAiGradeCard}
-                onToggleFullscreen={() => setScratchpadFullscreen(false)}
-              />
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <div className="inline-flex p-0.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setSplitPaneMode('type')}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
+                      splitPaneMode === 'type'
+                        ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    <Keyboard className="w-3.5 h-3.5" /> 打字默寫
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSplitPaneMode('draw')}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition ${
+                      splitPaneMode === 'draw'
+                        ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                        : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" /> 手寫／畫圖
+                  </button>
+                </div>
+                {splitPaneMode === 'type' && (
+                  <div className="flex items-center gap-1.5">
+                    {typedAnswer && (
+                      <button
+                        type="button"
+                        onClick={() => setTypedAnswer('')}
+                        className="px-2 py-1 rounded-lg text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                      >
+                        清空
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={cardAiGrading || !typedAnswer.trim()}
+                      onClick={handleAiGradeCardText}
+                      className="tap-scale inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold disabled:opacity-45 cursor-pointer"
+                    >
+                      {cardAiGrading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      {cardAiGrading ? '批改中…' : 'AI 批改默寫'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-h-0">
+                {splitPaneMode === 'type' ? (
+                  <textarea
+                    value={typedAnswer}
+                    onChange={(e) => setTypedAnswer(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && typedAnswer.trim() && !cardAiGrading) {
+                        e.preventDefault();
+                        handleAiGradeCardText();
+                      }
+                    }}
+                    placeholder="直接打下你記得的步驟、專有名詞、規範數值或口訣…&#10;（按 Ctrl+Enter 可直接送出 AI 批改；需要畫示意圖時可點上方「手寫／畫圖」）"
+                    className="w-full h-full p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--border)] focus:border-[var(--primary)] focus:outline-none text-sm sm:text-base text-[var(--fg)] leading-relaxed resize-none"
+                  />
+                ) : (
+                  <ScratchpadCanvas
+                    resetKey={currentCard.id}
+                    fillHeight
+                    isFullscreen
+                    aiGrading={cardAiGrading}
+                    onRequestAiGrade={handleAiGradeCard}
+                    onToggleFullscreen={() => setScratchpadFullscreen(false)}
+                  />
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -311,6 +311,15 @@ async function callGeminiBatch(
         if (res.status === 400 && cIdx === 0 && configsToTry.length > 1) {
           continue;
         }
+        // Transient 503 high-demand spikes often recover after a brief pause or on the next model
+        if (res.status === 503) {
+          lastError = `Gemini 伺服器目前尖峰塞車 (503)，稍等幾秒再按一次「批次掃描」即可無縫接續`;
+          if (cIdx === 0 && configsToTry.length > 1 && !signal?.aborted) {
+            await new Promise((r) => window.setTimeout(r, 2000));
+            continue;
+          }
+          break;
+        }
         lastError = `Gemini API 錯誤 (${res.status})：${detail || '請稍後再試'}`;
         break;
       }
