@@ -158,10 +158,25 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [aiError, setAiError] = useState<string>('');
   const [rangeStart, setRangeStart] = useState<number>(1);
   const [rangeEnd, setRangeEnd] = useState<number>(12);
+  const [pageInput, setPageInput] = useState<string>('1');
+  const [rangeStartInput, setRangeStartInput] = useState<string>('1');
+  const [rangeEndInput, setRangeEndInput] = useState<string>('12');
   const [skipUnmatched, setSkipUnmatched] = useState<boolean>(true);
   const [skipAlreadyImaged, setSkipAlreadyImaged] = useState<boolean>(true);
   const [autoSaveOnBatch, setAutoSaveOnBatch] = useState<boolean>(true);
   const [minimized, setMinimized] = useState<boolean>(false);
+
+  useEffect(() => {
+    setPageInput(String(pageNum));
+  }, [pageNum]);
+
+  useEffect(() => {
+    setRangeStartInput(String(rangeStart));
+  }, [rangeStart]);
+
+  useEffect(() => {
+    setRangeEndInput(String(rangeEnd));
+  }, [rangeEnd]);
   const abortBatchRef = useRef<boolean>(false);
   const batchAbortControllerRef = useRef<AbortController | null>(null);
 
@@ -1411,11 +1426,28 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                     <input
                       type="text"
                       inputMode="numeric"
-                      value={pageNum}
+                      value={pageInput}
                       disabled={aiBusy}
                       onChange={(e) => {
-                        const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
-                        if (!isNaN(n) && n >= 1 && n <= numPages) setPageNum(n);
+                        const raw = e.target.value.replace(/\D/g, '');
+                        setPageInput(raw);
+                        if (raw !== '') {
+                          const n = parseInt(raw, 10);
+                          if (!isNaN(n) && n >= 1 && n <= numPages) setPageNum(n);
+                        }
+                      }}
+                      onBlur={() => {
+                        const n = parseInt(pageInput, 10);
+                        if (isNaN(n)) {
+                          setPageInput(String(pageNum));
+                        } else {
+                          const clamped = Math.max(1, Math.min(numPages || 1, n));
+                          setPageNum(clamped);
+                          setPageInput(String(clamped));
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
                       }}
                       className="w-10 text-center py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono"
                     />{' '}
@@ -1463,23 +1495,57 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                       <input
                         type="text"
                         inputMode="numeric"
-                        value={rangeStart}
+                        value={rangeStartInput}
                         onChange={(e) => {
-                          const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
-                          setRangeStart(isNaN(n) ? 1 : Math.max(1, Math.min(numPages, n)));
+                          const raw = e.target.value.replace(/\D/g, '');
+                          setRangeStartInput(raw);
+                          if (raw !== '') {
+                            const n = parseInt(raw, 10);
+                            if (!isNaN(n) && n >= 1 && n <= (numPages || 9999)) setRangeStart(n);
+                          }
                         }}
-                        className="w-9 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
+                        onBlur={() => {
+                          const n = parseInt(rangeStartInput, 10);
+                          if (isNaN(n)) {
+                            setRangeStartInput(String(rangeStart));
+                          } else {
+                            const clamped = Math.max(1, Math.min(numPages || 1, n));
+                            setRangeStart(clamped);
+                            setRangeStartInput(String(clamped));
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+                        }}
+                        className="w-10 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
                       />
                       <span>～</span>
                       <input
                         type="text"
                         inputMode="numeric"
-                        value={rangeEnd}
+                        value={rangeEndInput}
                         onChange={(e) => {
-                          const n = parseInt(e.target.value.replace(/\D/g, ''), 10);
-                          setRangeEnd(isNaN(n) ? numPages : Math.max(1, Math.min(numPages, n)));
+                          const raw = e.target.value.replace(/\D/g, '');
+                          setRangeEndInput(raw);
+                          if (raw !== '') {
+                            const n = parseInt(raw, 10);
+                            if (!isNaN(n) && n >= 1 && n <= (numPages || 9999)) setRangeEnd(n);
+                          }
                         }}
-                        className="w-9 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
+                        onBlur={() => {
+                          const n = parseInt(rangeEndInput, 10);
+                          if (isNaN(n)) {
+                            setRangeEndInput(String(rangeEnd));
+                          } else {
+                            const clamped = Math.max(1, Math.min(numPages || 1, n));
+                            setRangeEnd(clamped);
+                            setRangeEndInput(String(clamped));
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+                        }}
+                        className="w-10 text-center rounded bg-[var(--surface)] border border-[var(--border)] font-mono"
                       />
                       <button
                         onClick={handleAiBatchScan}

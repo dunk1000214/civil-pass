@@ -160,8 +160,11 @@ function parseJsonBoxes(rawText: string, defaultPageNum: number): DetectedQuesti
       .reduce((minTop, other) => Math.min(minTop, other.box_2d[0]), 992);
 
     const padYmin = Math.max(8, ymin - 12);
-    const padXmin = Math.max(10, xmin - 26);
-    // Full-width textbook boxes often clip the last 1-2 characters on the right -> snap wide boxes near right margin
+    // Full-width textbook boxes often clip the first 1-2 characters on the left or last 1-2 on the right -> snap wide boxes near margins
+    const isWideBox = xmax - xmin >= 520 || xmin <= 220;
+    const padXmin = isWideBox
+      ? Math.min(Math.max(10, xmin - 36), 30)
+      : Math.max(10, xmin - 30);
     const padXmax =
       xmax >= 780 ? Math.min(990, Math.max(xmax + 38, 975)) : Math.min(990, xmax + 34);
     const padYmax = Math.min(992, Math.min(nextBoxTop - 6, ymax + 10));
