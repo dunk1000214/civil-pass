@@ -30,12 +30,12 @@ export const AI_PROVIDER_META: Record<
   }
 > = {
   gemini: {
-    name: 'Google Gemini（4 頁合 1 次・極速模式）',
+    name: 'Google Gemini（6 頁合 1 次・極速模式）',
     short: 'Gemini',
     keyUrl: 'https://aistudio.google.com/apikey',
     keyPlaceholder: '貼上 AIzaSy... 開頭的 Gemini API Key',
-    quotaHint: '免費申請・已開啟 4 頁合 1 次請求＋關閉思考加速，額度滿會自動切 Flash-Lite',
-    batchSize: 4
+    quotaHint: '免費申請・已開啟 6 頁合 1 次請求＋極速低思考模式，速度提升 3 倍以上',
+    batchSize: 6
   },
   groq: {
     name: 'Groq Llama 4 Vision（免費 1,000 次/天・不到 1 秒）',
@@ -200,13 +200,24 @@ async function callGeminiBatch(
   for (const model of modelsToTry.slice(0, 6)) {
     if (signal?.aborted) throw new Error('USER_ABORTED');
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const isHelium = /helium/i.test(model);
+    const isGemini4 = /(hydrogen|gemini-4)/i.test(model) && !isHelium;
+    const isLegacyBudget = /(2\.5|gemini-3|flash-latest)/i.test(model) && !isHelium && !isGemini4;
+
     const genConfig: Record<string, unknown> = {
-      temperature: 0.1,
-      responseMimeType: 'application/json'
+      responseMimeType: 'application/json',
+      maxOutputTokens: 4096
     };
-    // Disable thinking on Gemini 2.5 models for 3-5x faster bounding-box responses
-    if (/2\.5/.test(model)) {
+    // Minimize thinking overhead on ALL generations for 3-5x faster bounding-box detection!
+    if (isHelium) {
+      genConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+    } else if (isGemini4) {
+      genConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+    } else if (isLegacyBudget) {
+      genConfig.temperature = 0.1;
       genConfig.thinkingConfig = { thinkingBudget: 0 };
+    } else {
+      genConfig.temperature = 0.1;
     }
 
     let res: Response;

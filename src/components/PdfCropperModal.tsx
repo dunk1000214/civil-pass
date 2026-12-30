@@ -159,10 +159,35 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   const [rangeStart, setRangeStart] = useState<number>(1);
   const [rangeEnd, setRangeEnd] = useState<number>(12);
   const [skipUnmatched, setSkipUnmatched] = useState<boolean>(true);
+  const [skipAlreadyImaged, setSkipAlreadyImaged] = useState<boolean>(true);
   const [autoSaveOnBatch, setAutoSaveOnBatch] = useState<boolean>(true);
   const [minimized, setMinimized] = useState<boolean>(false);
   const abortBatchRef = useRef<boolean>(false);
   const batchAbortControllerRef = useRef<AbortController | null>(null);
+
+  const readPdfLastPage = (fileName: string, totalPages: number): number | null => {
+    try {
+      const raw = localStorage.getItem('civil_pass_pdf_progress_v1');
+      if (!raw) return null;
+      const map = JSON.parse(raw) as Record<string, number>;
+      const val = map[`${fileName}::${totalPages}`];
+      return typeof val === 'number' && val >= 1 && val < totalPages ? val : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const savePdfLastPage = (fileName: string, totalPages: number, lastPage: number) => {
+    if (!fileName || totalPages <= 0) return;
+    try {
+      const raw = localStorage.getItem('civil_pass_pdf_progress_v1');
+      const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+      map[`${fileName}::${totalPages}`] = lastPage;
+      localStorage.setItem('civil_pass_pdf_progress_v1', JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Import state
   const [importing, setImporting] = useState<boolean>(false);
@@ -293,9 +318,31 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       setPdfDoc(doc);
       setPdfName(file.name);
       setNumPages(doc.numPages);
-      setPageNum(1);
-      setRangeStart(1);
-      setRangeEnd(Math.min(doc.numPages, 12));
+
+      // Smart start-page detection:
+      // 1) Resume from saved last-scanned page for this exact PDF file
+      // 2) Otherwise if some questions in current scope already have images, estimate start page with safe -2 buffer
+      const savedLast = readPdfLastPage(file.name, doc.numPages);
+      let smartStart = 1;
+      let startHint = '';
+      if (savedLast && savedLast < doc.numPages) {
+        smartStart = savedLast + 1;
+        startHint = `📌 已自動續接上次進度：從第 ${smartStart} 頁開始（上次掃至第 ${savedLast} 頁）`;
+      } else if (imagedCount > 0 && missingCount > 0 && matchPool.length > 0) {
+        const est = Math.max(
+          1,
+          Math.min(doc.numPages, Math.floor((imagedCount / matchPool.length) * doc.numPages) - 2)
+        );
+        if (est > 1) {
+          smartStart = est;
+          startHint = `🎯 偵測本範圍已有 ${imagedCount}/${matchPool.length} 題有圖，自動建議從第 ${smartStart} 頁起掃（可自行微調）`;
+        }
+      }
+
+      setPageNum(smartStart);
+      setRangeStart(smartStart);
+      setRangeEnd(doc.numPages);
+      if (startHint) setAiStatus(startHint);
       setBoxes([]);
       setSelectedBoxId(null);
     } catch (err) {
@@ -306,7 +353,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
   };
 
   /**
-   * Produces a lightweight 760px-wide JPEG (~50KB) for fast AI bounding-box detection
+   * Produces a lightweight 700px-wide JPEG (~35KB) for fast AI bounding-box detection
    * and immediately frees both canvas GPU RAM and pdf.js page buffers to prevent iOS Safari OOM crashes.
    */
   const renderPageForAi = async (
@@ -318,7 +365,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     try {
       page = await doc.getPage(pNum);
       const baseVp = page.getViewport({ scale: 1 });
-      const scale = Math.min(1.15, 760 / Math.max(1, baseVp.width));
+      const scale = Math.min(1.05, 700 / Math.max(1, baseVp.width));
       const viewport = page.getViewport({ scale });
       off.width = Math.round(viewport.width);
       off.height = Math.round(viewport.height);
@@ -328,7 +375,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       await page.render({ canvasContext: ctx, viewport, canvas: off }).promise;
       return {
         pageNum: pNum,
-        dataUrl: off.toDataURL('image/jpeg', 0.62)
+        dataUrl: off.toDataURL('image/jpeg', 0.54)
       };
     } finally {
       releaseCanvas(off);
@@ -605,10 +652,25 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     pageNums: number[],
     activeKey: string,
     autoSaveMatched = false,
-    signal?: AbortSignal
-  ): Promise<{ found: number; matched: number; autoSaved: number; modelUsed: string }> => {
+    signal?: AbortSignal,
+    filledIdsSet?: Set<string>
+  ): Promise<{
+    found: number;
+    matched: number;
+    autoSaved: number;
+    skippedImaged: number;
+    newlyFilledIds: string[];
+    modelUsed: string;
+  }> => {
     if (!pdfDoc || pageNums.length === 0) {
-      return { found: 0, matched: 0, autoSaved: 0, modelUsed: '' };
+      return {
+        found: 0,
+        matched: 0,
+        autoSaved: 0,
+        skippedImaged: 0,
+        newlyFilledIds: [],
+        modelUsed: ''
+      };
     }
     // Render SEQUENTIALLY (1 page at a time, NOT Promise.all) to keep iOS Safari GPU RAM tiny!
     const pageInputs: VisionPageInput[] = [];
@@ -617,7 +679,15 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       pageInputs.push(await renderPageForAi(pdfDoc, p));
     }
     if (signal?.aborted) throw new Error('USER_ABORTED');
-    const candidateLabels = matchPool.map((e) => e.exampleLabel);
+
+    const alreadyImagedIds =
+      filledIdsSet || new Set(matchPool.filter((e) => Boolean(e.questionImage)).map((e) => e.id));
+    const activeTargetPool = skipAlreadyImaged
+      ? matchPool.filter((e) => !alreadyImagedIds.has(e.id))
+      : matchPool;
+    const candidateLabels = (activeTargetPool.length > 0 ? activeTargetPool : matchPool).map(
+      (e) => e.exampleLabel
+    );
 
     let result;
     try {
@@ -629,8 +699,8 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       );
     } catch (err) {
       if (err instanceof Error && err.message === 'RATE_LIMIT') {
-        setAiStatus(`觸發免費額度節流，自動等待 6 秒後重試（可按停止立刻取消）...`);
-        await sleepAbortable(6000, signal);
+        setAiStatus(`觸發免費額度節流，自動等待 5 秒後重試（可按停止立刻取消）...`);
+        await sleepAbortable(5000, signal);
         result = await detectQuestionsBatch(
           { provider, apiKey: activeKey },
           pageInputs,
@@ -646,13 +716,19 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
 
     const pageSet = new Set(pageNums);
     let matchedCount = 0;
-    const newBoxes: CropBox[] = result.boxes
+    let skippedImaged = 0;
+    const newBoxes: CropBox[] = [];
+    result.boxes
       .filter((d) => pageSet.has(d.pageNum))
-      .map((d, idx) => {
+      .forEach((d, idx) => {
         const matchedId = autoMatchExampleId(d.label, matchPool);
+        if (matchedId && skipAlreadyImaged && alreadyImagedIds.has(matchedId)) {
+          skippedImaged += 1;
+          return;
+        }
         if (matchedId) matchedCount += 1;
         const fallbackTarget = skipUnmatched && matchPool.length > 0 ? '' : '__new__';
-        return {
+        newBoxes.push({
           id: `ai_${d.pageNum}_${Date.now()}_${idx}`,
           pageNum: d.pageNum,
           label: d.label || `第 ${d.pageNum} 頁題目 ${idx + 1}`,
@@ -663,10 +739,11 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
           targetExampleId: matchedId || fallbackTarget,
           mergeMode: 'replace',
           source: 'ai'
-        };
+        });
       });
 
     let autoSaved = 0;
+    const newlyFilledIds: string[] = [];
     let remainingBoxes = newBoxes;
     if (autoSaveMatched) {
       const toSaveNow = newBoxes.filter(
@@ -677,6 +754,7 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         if (attachments.length > 0) {
           onBatchImport(attachments, []);
           autoSaved = attachments.length;
+          attachments.forEach((att) => newlyFilledIds.push(att.exampleId));
         }
         const savedBoxIds = new Set(toSaveNow.map((b) => b.id));
         remainingBoxes = newBoxes.filter((b) => !savedBoxIds.has(b.id));
@@ -693,6 +771,8 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       found: newBoxes.length,
       matched: matchedCount,
       autoSaved,
+      skippedImaged,
+      newlyFilledIds,
       modelUsed: result.modelUsed
     };
   };
@@ -720,16 +800,17 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     setAiError('');
     setAiStatus(`✨ 正在用 ${AI_PROVIDER_META[provider].short} 極速辨識第 ${pageNum} 頁...`);
     try {
-      const { found, matched, modelUsed } = await scanPagesChunk(
+      const { found, matched, skippedImaged, modelUsed } = await scanPagesChunk(
         [pageNum],
         activeApiKey,
         false,
         controller.signal
       );
+      const skipNote = skippedImaged > 0 ? `（自動略過 ${skippedImaged} 題已有圖）` : '';
       setAiStatus(
         found > 0
-          ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、配對 ${matched} 題！`
-          : `第 ${pageNum} 頁未偵測到新題目（${modelUsed}），可切「手動拉框」自行框選。`
+          ? `✓ 第 ${pageNum} 頁辨識完成（${modelUsed}），偵測 ${found} 題、配對 ${matched} 題${skipNote}！`
+          : `第 ${pageNum} 頁沒有新的缺圖題目（${modelUsed}）${skipNote}，可切「手動拉框」自行框選。`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'AI 辨識失敗';
@@ -756,6 +837,10 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
       setAiError(`請先貼上免費的 ${AI_PROVIDER_META[provider].short} API Key 才能啟動 AI 批次切題。`);
       return;
     }
+    if (skipAlreadyImaged && missingCount === 0 && matchPool.length > 0) {
+      setAiStatus('🎉 本範圍內所有題目都已經有題圖了，無須重複掃描！（若要重覆蓋請取消勾選「自動跳過已有圖」）');
+      return;
+    }
     ensureProviderSaved();
 
     const start = Math.max(1, Math.min(numPages, rangeStart));
@@ -770,7 +855,12 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
     let totalFound = 0;
     let totalMatched = 0;
     let totalAutoSaved = 0;
+    let totalSkippedImaged = 0;
     let lastCompletedPage = start;
+    let stoppedEarlyAllFilled = false;
+    const filledIdsSet = new Set(
+      matchPool.filter((e) => Boolean(e.questionImage)).map((e) => e.id)
+    );
 
     try {
       for (let p = start; p <= end; p += chunkSize) {
@@ -780,35 +870,60 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
         const chunk: number[] = [];
         for (let k = p; k < p + chunkSize && k <= end; k++) chunk.push(k);
         const chunkLast = chunk[chunk.length - 1];
+        const remainingMissing = matchPool.filter((e) => !filledIdsSet.has(e.id)).length;
         setAiStatus(
           chunk.length > 1
-            ? `🚀 ${AI_PROVIDER_META[provider].short} 低記憶體打包掃描第 ${chunk[0]}～${chunkLast} / ${end} 頁${autoSaveOnBatch ? `（已即時存檔 ${totalAutoSaved} 題）` : `（已配對 ${totalMatched} 題）`}...`
-            : `🚀 ${AI_PROVIDER_META[provider].short} 掃描第 ${chunk[0]} / ${end} 頁${autoSaveOnBatch ? `（已即時存檔 ${totalAutoSaved} 題）` : `（已配對 ${totalMatched} 題）`}...`
+            ? `⚡ ${AI_PROVIDER_META[provider].short} 極速打包掃描第 ${chunk[0]}～${chunkLast} / ${end} 頁（已存 ${totalAutoSaved} 題${totalSkippedImaged > 0 ? ` · 略過已有圖 ${totalSkippedImaged}` : ''} · 尚缺 ${remainingMissing}）...`
+            : `⚡ ${AI_PROVIDER_META[provider].short} 掃描第 ${chunk[0]} / ${end} 頁（已存 ${totalAutoSaved} 題 · 尚缺 ${remainingMissing}）...`
         );
-        const res = await scanPagesChunk(chunk, activeApiKey, autoSaveOnBatch, controller.signal);
+        const res = await scanPagesChunk(
+          chunk,
+          activeApiKey,
+          autoSaveOnBatch,
+          controller.signal,
+          filledIdsSet
+        );
         totalFound += res.found;
         totalMatched += res.matched;
         totalAutoSaved += res.autoSaved;
+        totalSkippedImaged += res.skippedImaged;
+        res.newlyFilledIds.forEach((id) => filledIdsSet.add(id));
         lastCompletedPage = chunkLast;
-        // Advance start page so user can seamlessly resume if interrupted or rate-limited
+        savePdfLastPage(pdfName, numPages, chunkLast);
         if (chunkLast < end) {
           setRangeStart(chunkLast + 1);
         }
+
+        if (
+          skipAlreadyImaged &&
+          autoSaveOnBatch &&
+          matchPool.length > 0 &&
+          matchPool.every((e) => filledIdsSet.has(e.id))
+        ) {
+          stoppedEarlyAllFilled = true;
+          break;
+        }
+
         if (p + chunkSize <= end && !abortBatchRef.current) {
-          await sleepAbortable(350, controller.signal);
+          await sleepAbortable(80, controller.signal);
         }
       }
-      if (abortBatchRef.current || controller.signal.aborted) {
+      const skipText = totalSkippedImaged > 0 ? `（自動略過 ${totalSkippedImaged} 題已有圖）` : '';
+      if (stoppedEarlyAllFilled) {
+        setAiStatus(
+          `🎉 本範圍缺圖已於第 ${lastCompletedPage} 頁全部補齊，自動提前結束！本次新存入 ${totalAutoSaved} 題${skipText}。`
+        );
+      } else if (abortBatchRef.current || controller.signal.aborted) {
         setAiStatus(
           autoSaveOnBatch
-            ? `已立即停止（已掃至第 ${lastCompletedPage} 頁）：共自動存入 ${totalAutoSaved} 題！下次點批次掃描會從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
-            : `已立即停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）。`
+            ? `已立即停止（已掃至第 ${lastCompletedPage} 頁）：共自動存入 ${totalAutoSaved} 題${skipText}！下次打開這份 PDF 會自動從第 ${Math.min(numPages, lastCompletedPage + 1)} 頁續掃。`
+            : `已立即停止批次掃描，共偵測 ${totalFound} 題（已配對 ${totalMatched} 題）${skipText}。`
         );
       } else {
         setAiStatus(
           autoSaveOnBatch
-            ? `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，其中 ${totalAutoSaved} 題已自動裁切入庫並同步雲端！`
-            : `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，自動配對現有題庫 ${totalMatched} 題。`
+            ? `🎉 第 ${start}～${end} 頁掃描完成！本次新存入 ${totalAutoSaved} 題${skipText}，並已同步雲端！`
+            : `🎉 第 ${start}～${end} 頁掃描完成！共偵測 ${totalFound} 題，配對 ${totalMatched} 題${skipText}。`
         );
       }
     } catch (err) {
@@ -1590,6 +1705,15 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
                     className="w-3.5 h-3.5 accent-emerald-600"
                   />
                   <span>💾 批次掃描邊掃邊自動存入已配對題（防閃退・可續掃）</span>
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-sky-700 dark:text-sky-400 font-semibold cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={skipAlreadyImaged}
+                    onChange={(e) => setSkipAlreadyImaged(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-sky-600"
+                  />
+                  <span>⚡ 自動跳過已有圖的題目（加速＋不覆蓋原圖＋補齊即自動停）</span>
                 </label>
                 <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer select-none">
                   <input
