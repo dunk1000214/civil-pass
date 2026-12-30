@@ -40,7 +40,7 @@ import {
   parseSopSteps
 } from '../lib/aiGradeHandwriting';
 import { daysUntil, todayISO } from '../lib/date';
-import { compressImageFile, stitchImagesVertically } from '../lib/imageStitch';
+import { compressImageFile, encodeCanvasCompact, stitchImagesVertically } from '../lib/imageStitch';
 import {
   getBossExamples,
   isExampleDue,
@@ -116,6 +116,10 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [answerRevealed, setAnswerRevealed] = useState<boolean>(false);
   const [zoomImage, setZoomImage] = useState<{ src: string; title: string } | null>(null);
   const [zoomScale, setZoomScale] = useState<1 | 1.5 | 2>(1.5);
+  const [trimModal, setTrimModal] = useState<{ exampleId: string; src: string; title: string } | null>(null);
+  const [trimTopPct, setTrimTopPct] = useState<number>(0);
+  const [trimBottomPct, setTrimBottomPct] = useState<number>(18);
+  const [trimBusy, setTrimBusy] = useState<boolean>(false);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [noteOpen, setNoteOpen] = useState<boolean>(false);
   const [checkedFlaws, setCheckedFlaws] = useState<Set<string>>(new Set());
@@ -296,6 +300,41 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       onUpdateExampleImage(target.id, merged);
     } else {
       onUpdateExampleImage(target.id, nextImg);
+    }
+  };
+
+  const handleApplyTrim = async () => {
+    if (!trimModal || trimBusy) return;
+    if (trimTopPct + trimBottomPct >= 90) return;
+    setTrimBusy(true);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.crossOrigin = 'anonymous';
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('圖片載入失敗，無法裁切'));
+        el.src = trimModal.src;
+      });
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const sy = Math.round((h * trimTopPct) / 100);
+      const sh = Math.max(20, Math.round((h * (100 - trimTopPct - trimBottomPct)) / 100));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = sh;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, sh);
+      ctx.drawImage(img, 0, sy, w, sh, 0, 0, w, sh);
+      const croppedUrl = encodeCanvasCompact(canvas, 0.72);
+      canvas.width = 0;
+      canvas.height = 0;
+      onUpdateExampleImage(trimModal.exampleId, croppedUrl);
+      setTrimModal(null);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : '裁切失敗，請改用「更換截圖」');
+    } finally {
+      setTrimBusy(false);
     }
   };
 
@@ -752,16 +791,34 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                       <span className="truncate">✓ 已附題圖・已同步雲端</span>
-                      <button
-                        onClick={() => {
-                          if (window.confirm('確定移除這題的題目截圖嗎？')) {
-                            onUpdateExampleImage(activeEx.id, undefined);
-                          }
-                        }}
-                        className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
-                      >
-                        <X className="w-3.5 h-3.5 shrink-0" /> 移除截圖
-                      </button>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTrimTopPct(0);
+                            setTrimBottomPct(18);
+                            setTrimModal({
+                              exampleId: activeEx.id,
+                              src: activeEx.questionImage!,
+                              title: `${activeEx.exampleLabel} (${activeEx.pageRef})`
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 text-[var(--primary)] font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                          title="把截圖多餘的上緣或下緣（例如【解】）快速裁掉"
+                        >
+                          <Scissors className="w-3.5 h-3.5 shrink-0" /> 裁切微調
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (window.confirm('確定移除這題的題目截圖嗎？')) {
+                              onUpdateExampleImage(activeEx.id, undefined);
+                            }
+                          }}
+                          className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          <X className="w-3.5 h-3.5 shrink-0" /> 移除截圖
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -1702,6 +1759,119 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         </div>
       )}
 
+      {/* 3-Second Quick Trim Modal for trimming excess top/bottom (e.g. leaked 【解】) */}
+      {trimModal && (
+        <div
+          onClick={() => !trimBusy && setTrimModal(null)}
+          className="fixed inset-0 z-[65] bg-black/75 flex items-center justify-center p-3 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[92vh] rounded-2xl bg-[var(--card)] border border-[var(--border)] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-3 bg-[var(--surface)] border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="text-sm font-bold truncate">
+                  ✂️ 快速裁切微調 — {trimModal.title}
+                </div>
+                <div className="text-[11px] text-[var(--muted)]">
+                  拉動下方滑桿把多餘的「【解】」或空白遮成紅色即可直接裁掉
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={trimBusy}
+                onClick={() => setTrimModal(null)}
+                className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                aria-label="關閉"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 flex items-center justify-center bg-[var(--bg)]">
+              <div className="relative inline-block max-w-full rounded-xl overflow-hidden border border-[var(--border)] bg-white shadow">
+                <img
+                  src={trimModal.src}
+                  alt={trimModal.title}
+                  className="block max-w-full max-h-[52vh] w-auto h-auto select-none"
+                />
+                {trimTopPct > 0 && (
+                  <div
+                    style={{ height: `${trimTopPct}%` }}
+                    className="pointer-events-none absolute top-0 left-0 right-0 bg-rose-600/45 border-b-2 border-dashed border-rose-500 flex items-end justify-center pb-0.5"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                      裁掉上緣 {trimTopPct}%
+                    </span>
+                  </div>
+                )}
+                {trimBottomPct > 0 && (
+                  <div
+                    style={{ height: `${trimBottomPct}%` }}
+                    className="pointer-events-none absolute bottom-0 left-0 right-0 bg-rose-600/45 border-t-2 border-dashed border-rose-500 flex items-start justify-center pt-0.5"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                      裁掉下緣 {trimBottomPct}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-4 py-3 bg-[var(--surface)] border-t border-[var(--border)] space-y-2.5 shrink-0">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs">
+                  <div className="flex justify-between font-semibold">
+                    <span>裁掉下緣（清掉【解】）</span>
+                    <span className="text-rose-600 tabular-nums">{trimBottomPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, 85 - trimTopPct)}
+                    value={trimBottomPct}
+                    onChange={(e) => setTrimBottomPct(Number(e.target.value))}
+                    className="w-full accent-rose-600"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <div className="flex justify-between font-semibold">
+                    <span>裁掉上緣（清掉多餘頁首）</span>
+                    <span className="text-rose-600 tabular-nums">{trimTopPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, 85 - trimBottomPct)}
+                    value={trimTopPct}
+                    onChange={(e) => setTrimTopPct(Number(e.target.value))}
+                    className="w-full accent-rose-600"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={trimBusy}
+                  onClick={() => setTrimModal(null)}
+                  className="px-4 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={trimBusy || (trimTopPct === 0 && trimBottomPct === 0)}
+                  onClick={handleApplyTrim}
+                  className="tap-scale px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold disabled:opacity-45 cursor-pointer"
+                >
+                  {trimBusy ? '裁切儲存中...' : '✂️ 套用裁切並同步'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

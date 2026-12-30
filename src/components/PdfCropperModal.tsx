@@ -463,7 +463,25 @@ export const PdfCropperModal: React.FC<PdfCropperModalProps> = ({
             );
             const scanStart = Math.max(sy, curBottom - 4);
             const scanH = maxScanBottom - scanStart;
-            if (scanH > 16) {
+            // If a solid horizontal frame border exists in the bottom 40px of the box (e.g. 九華 framed question box),
+            // do NOT extend downward past it into 【解】!
+            let hasFrameBorderAbove = false;
+            const checkH = Math.min(40, curBottom - sy);
+            if (checkH > 8) {
+              try {
+                const aboveStrip = ctx.getImageData(sx, curBottom - checkH, sw, checkH);
+                for (let r = 0; r < checkH; r++) {
+                  // countDarkPixelsInRow steps by 2px, so sw * 0.28 ≈ 56% solid horizontal black line
+                  if (countDarkPixelsInRow(aboveStrip.data, sw, r) > sw * 0.28) {
+                    hasFrameBorderAbove = true;
+                    break;
+                  }
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (!hasFrameBorderAbove && scanH > 16) {
               try {
                 const strip = ctx.getImageData(sx, scanStart, sw, scanH);
                 const borderHitsInk =

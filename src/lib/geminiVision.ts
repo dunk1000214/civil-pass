@@ -86,7 +86,7 @@ ${multi ? `接下來依序附上 ${pages.length} 張講義頁（頁碼分別為�
 請找出每頁所有「例題 / 範例 / 考題 / 習題」的【純題目區域】：
 1. 每個框【必須完整包含】題號、全部小題文字、已知條件，以及題目下方或旁邊所有緊鄰的【結構圖、T型梁/斷面圖、剪力圖/彎矩圖、尺寸標註（如 a, b, c, CL）與附表】！
 2. 寧可多留一點空白，【絕對不要切斷附圖或最右邊的文字】！若題目下方緊接著附圖，ymax 務必延伸到「整張附圖與圖底標註完全結束後」的空白處，直到真正出現「【解】」、「解：」、「Sol:」之前。
-3. 每個框【嚴格排除】解答區（「【解】」、「解：」、「Sol:」、「詳解」以下全部排除）。
+3. 每個框【嚴格排除】解答區（「【解】」、「解：」、「Sol:」、「詳解」以下全部排除）；若題目本身有黑色矩形外框線，ymax 請緊貼外框線底緣，不要多包到框外的「【解】」。
 4. 講義多為全幅寬度排版，xmin 請靠近左緣（約 15～45）、xmax 請靠近右緣（約 955～985），避免最右側文字被裁切。
 5. 若該頁無新題目（只有觀念或解答），該頁不要輸出任何項目。
 6. box_2d 為該頁內 [ymin, xmin, ymax, xmax]，範圍 0～1000 整數。
@@ -164,7 +164,7 @@ function parseJsonBoxes(rawText: string, defaultPageNum: number): DetectedQuesti
     // Full-width textbook boxes often clip the last 1-2 characters on the right -> snap wide boxes near right margin
     const padXmax =
       xmax >= 780 ? Math.min(990, Math.max(xmax + 38, 975)) : Math.min(990, xmax + 34);
-    const padYmax = Math.min(992, Math.min(nextBoxTop - 6, ymax + 26));
+    const padYmax = Math.min(992, Math.min(nextBoxTop - 6, ymax + 10));
 
     return {
       ...box,
