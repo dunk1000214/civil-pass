@@ -100,7 +100,21 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
   const [penSize, setPenSize] = useState<number>(2.4);
   const [eraserMode, setEraserMode] = useState<EraserMode>('stroke');
   const [eraserRadius, setEraserRadius] = useState<number>(20);
-  const [penOnly, setPenOnly] = useState<boolean>(false);
+  const [autoReturnPen, setAutoReturnPen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('civil_pass_auto_return_pen_v1');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [penOnly, setPenOnly] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('civil_pass_pen_only_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [historyLen, setHistoryLen] = useState<number>(0);
   const [strokeCount, setStrokeCount] = useState<number>(0);
   const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
@@ -109,7 +123,38 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
   const historyRef = useRef<Stroke[][]>([]);
   const activeStrokeRef = useRef<Stroke | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const activePointerTypeRef = useRef<string | null>(null);
   const erasedInDragRef = useRef<boolean>(false);
+  const prevEraserPtRef = useRef<StrokePoint | null>(null);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const canvasRectRef = useRef<{ left: number; top: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('civil_pass_auto_return_pen_v1', autoReturnPen ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [autoReturnPen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('civil_pass_pen_only_v1', penOnly ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [penOnly]);
+
+  const getCtx = useCallback((): CanvasRenderingContext2D | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    if (!ctxRef.current || ctxRef.current.canvas !== canvas) {
+      ctxRef.current =
+        canvas.getContext('2d', { desynchronized: true } as CanvasRenderingContext2DSettings) ||
+        canvas.getContext('2d');
+    }
+    return ctxRef.current;
+  }, []);
 
   const pushHistory = (snapshot: Stroke[]) => {
     const next = [...historyRef.current, snapshot];
@@ -155,9 +200,8 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
 
   const redrawAll = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = getCtx();
+    if (!canvas || !ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     ctx.save();
@@ -172,14 +216,12 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
       drawSingleStroke(ctx, activeStrokeRef.current);
     }
     ctx.restore();
-  }, [drawSingleStroke]);
+  }, [drawSingleStroke, getCtx]);
 
   /** Fast O(1) incremental segment draw so 120Hz Apple Pencil never lags or drops strokes */
   const drawIncrementalSegment = useCallback(
     (st: Stroke, prevPt: StrokePoint, nextPt: StrokePoint, prevPrevPt?: StrokePoint) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = getCtx();
       if (!ctx) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       ctx.save();
@@ -210,7 +252,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
       ctx.stroke();
       ctx.restore();
     },
-    []
+    [getCtx]
   );
 
   const syncCanvasResolution = useCallback(() => {
@@ -219,6 +261,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     if (!canvas || !box) return;
     const rect = box.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
+    canvasRectRef.current = { left: rect.left, top: rect.top };
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const nextW = Math.round(rect.width * dpr);
     const nextH = Math.round(rect.height * dpr);
@@ -257,13 +300,15 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     historyRef.current = [];
     activeStrokeRef.current = null;
     activePointerIdRef.current = null;
+    activePointerTypeRef.current = null;
+    prevEraserPtRef.current = null;
     setStrokeCount(0);
     setHistoryLen(0);
     redrawAll();
   }, [resetKey, redrawAll]);
 
   const toLocalPoint = (clientX: number, clientY: number, pressure: number): StrokePoint => {
-    const rect = canvasRef.current!.getBoundingClientRect();
+    const rect = canvasRectRef.current || canvasRef.current!.getBoundingClientRect();
     return {
       x: clientX - rect.left,
       y: clientY - rect.top,
@@ -271,10 +316,34 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     };
   };
 
-  const applyStrokeEraserAt = (pt: StrokePoint) => {
+  const applyStrokeEraserSweep = (pt: StrokePoint) => {
     const before = strokesRef.current;
-    if (before.length === 0) return;
-    const remaining = before.filter((st) => !strokeHitByCircle(st, pt.x, pt.y, eraserRadius));
+    if (before.length === 0) {
+      prevEraserPtRef.current = pt;
+      return;
+    }
+    const prev = prevEraserPtRef.current;
+    const samples: StrokePoint[] = [pt];
+    if (prev) {
+      const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+      const step = Math.max(6, eraserRadius * 0.55);
+      if (dist > step) {
+        const count = Math.min(12, Math.ceil(dist / step));
+        for (let i = 1; i < count; i++) {
+          const t = i / count;
+          samples.push({
+            x: prev.x + (pt.x - prev.x) * t,
+            y: prev.y + (pt.y - prev.y) * t,
+            p: pt.p
+          });
+        }
+      }
+    }
+    prevEraserPtRef.current = pt;
+
+    const remaining = before.filter(
+      (st) => !samples.some((s) => strokeHitByCircle(st, s.x, s.y, eraserRadius))
+    );
     if (remaining.length !== before.length) {
       if (!erasedInDragRef.current) {
         pushHistory(before);
@@ -291,20 +360,39 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     if (penOnly && e.pointerType === 'touch') return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
+    // Smart Pen-Priority Takeover: if Apple Pencil touches down while an accidental palm/touch stroke is in progress, immediately cancel the accidental touch!
+    if (
+      activePointerIdRef.current !== null &&
+      e.pointerType === 'pen' &&
+      activePointerTypeRef.current === 'touch'
+    ) {
+      activeStrokeRef.current = null;
+      activePointerIdRef.current = null;
+      activePointerTypeRef.current = null;
+      redrawAll();
+    } else if (activePointerIdRef.current !== null) {
+      return;
+    }
+
     e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    canvasRectRef.current = { left: rect.left, top: rect.top };
+
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // ignore on unsupported browsers
     }
     activePointerIdRef.current = e.pointerId;
+    activePointerTypeRef.current = e.pointerType;
     erasedInDragRef.current = false;
+    prevEraserPtRef.current = null;
 
     const pt = toLocalPoint(e.clientX, e.clientY, e.pressure);
 
     if (tool === 'eraser' && eraserMode === 'stroke') {
       setEraserCursor({ x: pt.x, y: pt.y });
-      applyStrokeEraserAt(pt);
+      applyStrokeEraserSweep(pt);
       return;
     }
 
@@ -321,9 +409,8 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     activeStrokeRef.current = stroke;
 
     // Draw initial dot immediately so short taps / punctuation always appear
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (canvas && ctx) {
+    const ctx = getCtx();
+    if (ctx) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -346,7 +433,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
       let lastPt: StrokePoint | null = null;
       for (const ev of eventsToProcess) {
         const pt = toLocalPoint(ev.clientX, ev.clientY, ev.pressure);
-        applyStrokeEraserAt(pt);
+        applyStrokeEraserSweep(pt);
         lastPt = pt;
       }
       if (lastPt) setEraserCursor({ x: lastPt.x, y: lastPt.y });
@@ -360,7 +447,8 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
       const pt = toLocalPoint(ev.clientX, ev.clientY, ev.pressure);
       const pts = active.points;
       const prev = pts[pts.length - 1];
-      if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.0) continue;
+      // Ultra-sensitive 0.35px threshold so fine Chinese hooks, dots, and fast turns never drop
+      if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.35) continue;
       const prevPrev = pts.length >= 2 ? pts[pts.length - 2] : undefined;
       pts.push(pt);
       drawIncrementalSegment(active, prev, pt, prevPrev);
@@ -372,6 +460,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (activePointerIdRef.current !== e.pointerId) return;
+    const wasEraser = tool === 'eraser';
     if (activeStrokeRef.current && activeStrokeRef.current.points.length > 0) {
       pushHistory(strokesRef.current);
       strokesRef.current = [...strokesRef.current, activeStrokeRef.current];
@@ -379,8 +468,15 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     }
     activeStrokeRef.current = null;
     activePointerIdRef.current = null;
+    activePointerTypeRef.current = null;
     erasedInDragRef.current = false;
+    prevEraserPtRef.current = null;
     setEraserCursor(null);
+
+    // GoodNotes-style Auto-Deselect: jump right back to pen after finishing an eraser stroke!
+    if (wasEraser && autoReturnPen) {
+      setTool('pen');
+    }
   };
 
   const handleUndo = () => {
@@ -516,6 +612,19 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
                   {sz.label}
                 </button>
               ))}
+              <span className="text-[var(--border)]">|</span>
+              <button
+                type="button"
+                onClick={() => setAutoReturnPen((v) => !v)}
+                className={`text-[11px] font-bold px-1.5 py-0.5 rounded cursor-pointer ${
+                  autoReturnPen
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
+                title="橡皮擦畫完一筆放開後自動跳回原本的筆（GoodNotes 模式）"
+              >
+                {autoReturnPen ? '擦完回筆 ON' : '連續擦'}
+              </button>
             </div>
           )}
         </div>

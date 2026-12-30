@@ -47,7 +47,7 @@ import {
   pickSmartExample,
   previewExampleSchedule
 } from '../lib/srs';
-import { BlindExample, PracticeMode, SubjectId, WorkbenchState } from '../types';
+import { BlindExample, PracticeMode, SavedAiGrade, SubjectId, WorkbenchState } from '../types';
 import { InlineRichContent, RichContent } from './RichContent';
 import { ScratchpadCanvas } from './ScratchpadCanvas';
 
@@ -69,6 +69,7 @@ interface PracticeViewProps {
   onChangeExamplesChapter: (ids: string[], newChapter: string) => void;
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onUpdateExampleNote: (exampleId: string, note: string) => void;
+  onUpdateExampleAiGrade: (exampleId: string, grade: SavedAiGrade | null) => void;
   onOpenPdfCropper: (defaultSubjectId: SubjectId) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
@@ -85,6 +86,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   onChangeExamplesChapter,
   onUpdateExampleImage,
   onUpdateExampleNote,
+  onUpdateExampleAiGrade,
   onOpenPdfCropper,
   onDeleteExample,
   onDeleteExamplesBatch,
@@ -281,12 +283,22 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     try {
       const result = await gradeHandwritingWithAI(activeEx, canvasDataUrl, state.settings);
       setAiGradeResult(result);
+      onUpdateExampleAiGrade(activeEx.id, {
+        feedbackMarkdown: result.feedbackMarkdown,
+        memoSuggestion: result.memoSuggestion,
+        providerLabel: result.providerLabel,
+        gradedAt: new Date().toISOString()
+      });
     } catch (err) {
       setAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
     } finally {
       setAiGrading(false);
     }
   };
+
+  const displayedExGrade = aiGradeResult
+    ? { ...aiGradeResult, gradedAt: activeEx?.lastAiGrade?.gradedAt }
+    : activeEx?.lastAiGrade || null;
 
   const compressAndAttachImage = async (file: File, targetId: string) => {
     const dataUrl = await compressImageFile(file, 960);
@@ -1647,38 +1659,46 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               )}
 
               {/* AI Handwriting Grade Feedback right inside Split Mode */}
-              {(aiGradeResult || aiGradeError) && (
+              {(displayedExGrade || aiGradeError) && (
                 <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
                       <Sparkles className="w-3.5 h-3.5" />
-                      AI 手寫批改{aiGradeResult ? `（${aiGradeResult.providerLabel}）` : ''}
+                      AI 手寫批改{displayedExGrade ? `（${displayedExGrade.providerLabel}）` : ''}
+                      {displayedExGrade?.gradedAt && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15">
+                          已存題
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         setAiGradeResult(null);
                         setAiGradeError(null);
+                        if (activeEx?.lastAiGrade) {
+                          onUpdateExampleAiGrade(activeEx.id, null);
+                        }
                       }}
-                      className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                      className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
                     >
-                      關閉
+                      {activeEx?.lastAiGrade ? '清除紀錄' : '關閉'}
                     </button>
                   </div>
                   {aiGradeError ? (
                     <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
                   ) : (
-                    aiGradeResult && (
+                    displayedExGrade && (
                       <>
                         <RichContent
-                          content={aiGradeResult.feedbackMarkdown}
+                          content={displayedExGrade.feedbackMarkdown}
                           className="text-xs sm:text-sm leading-relaxed"
                         />
-                        {aiGradeResult.memoSuggestion && (
+                        {displayedExGrade.memoSuggestion && (
                           <button
                             type="button"
                             onClick={() =>
-                              appendMemoLine([`• 【AI訂正】${aiGradeResult.memoSuggestion}`])
+                              appendMemoLine([`• 【AI訂正】${displayedExGrade.memoSuggestion}`])
                             }
                             className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
                           >

@@ -30,7 +30,7 @@ import { todayISO } from '../lib/date';
 import { compressImageFile } from '../lib/imageStitch';
 import { downloadMarkdownFile, exportCardsToObsidianMd } from '../lib/obsidian';
 import { previewNextInterval } from '../lib/srs';
-import { CardType, StudyCard, SubjectId, WorkbenchState } from '../types';
+import { CardType, SavedAiGrade, StudyCard, SubjectId, WorkbenchState } from '../types';
 import { RichContent } from './RichContent';
 import { ScratchpadCanvas } from './ScratchpadCanvas';
 
@@ -43,7 +43,11 @@ interface ReviewViewProps {
   onAddManualCard: (card: Omit<StudyCard, 'id' | 'dueDate' | 'interval' | 'ease' | 'reps'>) => void;
   onUpdateCardVisual: (
     cardId: string,
-    patch: { imageData?: string | null; visualExplain?: string | null }
+    patch: {
+      imageData?: string | null;
+      visualExplain?: string | null;
+      lastAiGrade?: SavedAiGrade | null;
+    }
   ) => void;
   aiExplainPending: Record<string, string>;
   aiExplainErrors: Record<string, string>;
@@ -156,6 +160,14 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     try {
       const result = await gradeCardHandwritingWithAI(currentCard, canvasDataUrl, state.settings);
       setCardAiGradeResult(result);
+      onUpdateCardVisual(currentCard.id, {
+        lastAiGrade: {
+          feedbackMarkdown: result.feedbackMarkdown,
+          memoSuggestion: result.memoSuggestion,
+          providerLabel: result.providerLabel,
+          gradedAt: new Date().toISOString()
+        }
+      });
     } catch (err) {
       setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
     } finally {
@@ -170,12 +182,24 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     try {
       const result = await gradeCardTextWithAI(currentCard, typedAnswer, state.settings);
       setCardAiGradeResult(result);
+      onUpdateCardVisual(currentCard.id, {
+        lastAiGrade: {
+          feedbackMarkdown: result.feedbackMarkdown,
+          memoSuggestion: result.memoSuggestion,
+          providerLabel: result.providerLabel,
+          gradedAt: new Date().toISOString()
+        }
+      });
     } catch (err) {
       setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
     } finally {
       setCardAiGrading(false);
     }
   };
+
+  const displayedCardGrade = cardAiGradeResult
+    ? { ...cardAiGradeResult, gradedAt: currentCard?.lastAiGrade?.gradedAt }
+    : currentCard?.lastAiGrade || null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1274,31 +1298,39 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 </button>
               </div>
 
-              {(cardAiGradeResult || cardAiGradeError) && (
+              {(displayedCardGrade || cardAiGradeError) && (
                 <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
                       <Sparkles className="w-3.5 h-3.5" />
                       AI 默寫批改
-                      {cardAiGradeResult ? `（${cardAiGradeResult.providerLabel}）` : ''}
+                      {displayedCardGrade ? `（${displayedCardGrade.providerLabel}）` : ''}
+                      {displayedCardGrade?.gradedAt && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15">
+                          已存卡
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         setCardAiGradeResult(null);
                         setCardAiGradeError(null);
+                        if (currentCard?.lastAiGrade) {
+                          onUpdateCardVisual(currentCard.id, { lastAiGrade: null });
+                        }
                       }}
-                      className="text-[11px] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                      className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
                     >
-                      關閉
+                      {currentCard?.lastAiGrade ? '清除紀錄' : '關閉'}
                     </button>
                   </div>
                   {cardAiGradeError ? (
                     <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
                   ) : (
-                    cardAiGradeResult && (
+                    displayedCardGrade && (
                       <RichContent
-                        content={cardAiGradeResult.feedbackMarkdown}
+                        content={displayedCardGrade.feedbackMarkdown}
                         className="text-xs sm:text-sm leading-relaxed"
                       />
                     )

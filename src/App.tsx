@@ -53,6 +53,7 @@ import {
   AiVisionProvider,
   BlindExample,
   CardType,
+  SavedAiGrade,
   ExamScoreRecord,
   MasteryLevel,
   PracticeMode,
@@ -765,9 +766,26 @@ export default function App() {
     showNotice(note ? '已儲存個人防呆備忘並同步！' : '已清除個人備忘');
   };
 
+  const handleUpdateExampleAiGrade = (exampleId: string, grade: SavedAiGrade | null) => {
+    const now = new Date().toISOString();
+    updateState((prev) => ({
+      ...prev,
+      examples: prev.examples.map((ex) =>
+        ex.id === exampleId
+          ? { ...ex, lastAiGrade: grade || undefined, updatedAt: now }
+          : ex
+      )
+    }));
+    showNotice(grade ? '✨ AI 批改紀錄已自動存進這題並同步！' : '已清除此題 AI 批改紀錄');
+  };
+
   const handleUpdateCardVisual = (
     cardId: string,
-    patch: { imageData?: string | null; visualExplain?: string | null }
+    patch: {
+      imageData?: string | null;
+      visualExplain?: string | null;
+      lastAiGrade?: SavedAiGrade | null;
+    }
   ) => {
     const now = new Date().toISOString();
     updateState((prev) => ({
@@ -782,6 +800,10 @@ export default function App() {
             patch.visualExplain === undefined
               ? c.visualExplain
               : patch.visualExplain || undefined,
+          lastAiGrade:
+            patch.lastAiGrade === undefined
+              ? c.lastAiGrade
+              : patch.lastAiGrade || undefined,
           updatedAt: now
         };
       })
@@ -791,6 +813,10 @@ export default function App() {
     } else if (patch.visualExplain !== undefined) {
       showNotice(
         patch.visualExplain ? '💡 AI 白話圖解已自動存進這張卡片並同步！' : '已清除 AI 白話圖解'
+      );
+    } else if (patch.lastAiGrade !== undefined) {
+      showNotice(
+        patch.lastAiGrade ? '✨ AI 批改與估分已自動存進這張卡片並同步！' : '已清除此卡 AI 批改紀錄'
       );
     }
   };
@@ -1220,6 +1246,7 @@ export default function App() {
             onChangeExamplesChapter={handleChangeExamplesChapter}
             onUpdateExampleImage={handleUpdateExampleImage}
             onUpdateExampleNote={handleUpdateExampleNote}
+            onUpdateExampleAiGrade={handleUpdateExampleAiGrade}
             onOpenPdfCropper={(subjectId) => {
               setPdfModalSubjectId(subjectId);
               setPdfModalOpen(true);

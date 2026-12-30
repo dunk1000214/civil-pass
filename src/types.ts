@@ -25,6 +25,13 @@ export interface SubjectDef {
   chapters: string[];
 }
 
+export interface SavedAiGrade {
+  feedbackMarkdown: string;
+  memoSuggestion?: string;
+  providerLabel: string;
+  gradedAt: string;
+}
+
 export interface StudyCard {
   id: string;
   subjectId: SubjectId;
@@ -37,6 +44,7 @@ export interface StudyCard {
   errorTags?: string[];
   imageData?: string;
   visualExplain?: string; // AI plain-language visual analogy + failure cause-effect chain
+  lastAiGrade?: SavedAiGrade; // Saved latest AI grading feedback & score estimate
   dueDate: string; // YYYY-MM-DD
   interval: number;
   ease: number;
@@ -70,6 +78,7 @@ export interface BlindExample {
   struggleCount?: number; // cumulative times struggled (hint >= 3 or failed)
   attempts?: number; // cumulative practice attempts
   personalNote?: string; // user's personal mistake memo / exam reminder
+  lastAiGrade?: SavedAiGrade; // Saved latest AI grading feedback & score estimate
   questionText?: string; // Plan A: full question stem & given parameters (no solution)
   questionImage?: string;
   updatedAt?: string;
