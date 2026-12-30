@@ -108,6 +108,12 @@ export default async function handler(req, res) {
           '缺少環境變數（SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY）'
       });
     }
+    if (serviceKey.startsWith('sb_publishable_')) {
+      return res.status(500).json({
+        error:
+          'Vercel 環境變數 SUPABASE_SERVICE_ROLE_KEY 貼成 Publishable key 了！請改貼 Supabase Secret key（sb_secret_ 開頭）'
+      });
+    }
 
     webpush.setVapidDetails(subject, publicKey, privateKey);
 

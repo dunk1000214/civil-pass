@@ -231,89 +231,97 @@ async function callGeminiBatch(
     const isGemini4 = /(hydrogen|gemini-4)/i.test(model) && !isHelium;
     const isLegacyBudget = /(2\.5|gemini-3|flash-latest)/i.test(model) && !isHelium && !isGemini4;
 
-    const genConfig: Record<string, unknown> = {
+    const primaryConfig: Record<string, unknown> = {
       responseMimeType: 'application/json',
       maxOutputTokens: 4096
     };
-    // Minimize thinking overhead on ALL generations for 3-5x faster bounding-box detection!
     if (isHelium) {
-      genConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+      primaryConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
     } else if (isGemini4) {
-      genConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+      primaryConfig.thinkingConfig = { thinkingLevel: 'LOW' };
     } else if (isLegacyBudget) {
-      genConfig.temperature = 0.1;
-      genConfig.thinkingConfig = { thinkingBudget: 0 };
+      primaryConfig.temperature = 0.1;
+      primaryConfig.thinkingConfig = { thinkingBudget: 0 };
     } else {
-      genConfig.temperature = 0.1;
+      primaryConfig.temperature = 0.1;
     }
 
-    let res: Response;
-    try {
-      res = await fetchWithAbortAndTimeout(
-        endpoint,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: genConfig
-          })
-        },
-        25000,
-        signal
-      );
-    } catch (err) {
-      if (err instanceof Error && err.message === 'USER_ABORTED') {
-        throw err;
-      }
-      if (err instanceof Error && err.message === 'REQUEST_TIMEOUT') {
-        lastError = `模型 ${model} 回應逾時（超過 25 秒），已自動切換下一個模型`;
-        continue;
-      }
-      lastError = err instanceof Error ? err.message : '網路連線異常';
-      continue;
-    }
+    const plainConfig: Record<string, unknown> = {
+      responseMimeType: 'application/json',
+      maxOutputTokens: 4096
+    };
+    const configsToTry = primaryConfig.thinkingConfig ? [primaryConfig, plainConfig] : [primaryConfig];
 
-    if (res.status === 404) {
-      lastError = `模型 ${model} 不可用`;
-      continue;
-    }
-
-    if (res.status === 429) {
-      sawRateLimit = true;
-      lastError = `模型 ${model} 達到免費額度上限，已嘗試切換備用模型`;
-      // Automatically try the next model (e.g. flash-lite vs flash) before throwing RATE_LIMIT!
-      continue;
-    }
-
-    if (!res.ok) {
-      let detail = '';
+    for (let cIdx = 0; cIdx < configsToTry.length; cIdx++) {
+      let res: Response;
       try {
-        const errJson = await res.json();
-        detail = errJson?.error?.message || '';
-      } catch {
-        // ignore
+        res = await fetchWithAbortAndTimeout(
+          endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: configsToTry[cIdx]
+            })
+          },
+          25000,
+          signal
+        );
+      } catch (err) {
+        if (err instanceof Error && err.message === 'USER_ABORTED') {
+          throw err;
+        }
+        if (err instanceof Error && err.message === 'REQUEST_TIMEOUT') {
+          lastError = `模型 ${model} 回應逾時（超過 25 秒），已自動切換下一個模型`;
+          break;
+        }
+        lastError = err instanceof Error ? err.message : '網路連線異常';
+        break;
       }
-      // If thinkingConfig isn't accepted by a preview model, retry next
-      if (res.status === 400 && /thinking/i.test(detail)) {
-        continue;
-      }
-      if (res.status === 400 || res.status === 403) {
-        throw new Error(`Gemini API Key 無效或無權限（${detail || res.status}）`);
-      }
-      lastError = `Gemini API 錯誤 (${res.status})：${detail || '請稍後再試'}`;
-      continue;
-    }
 
-    const data = await res.json();
-    const rawText: string =
-      data?.candidates?.[0]?.content?.parts
-        ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
-        .map((p: { text?: string }) => p.text || '')
-        .join('') || '';
-    const boxes = parseJsonBoxes(rawText, pages[0].pageNum);
-    promoteWorkingGeminiModel(apiKey, model);
-    return { boxes, modelUsed: model };
+      if (res.status === 404) {
+        lastError = `模型 ${model} 不可用`;
+        break;
+      }
+
+      if (res.status === 429) {
+        sawRateLimit = true;
+        lastError = `模型 ${model} 達到免費額度上限，已嘗試切換備用模型`;
+        break;
+      }
+
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const errJson = await res.json();
+          detail = errJson?.error?.message || '';
+        } catch {
+          // ignore
+        }
+        // Only treat 401/403 or explicit API key errors as invalid key!
+        if (res.status === 401 || res.status === 403 || /api.?key|permission|invalid.*key/i.test(detail)) {
+          throw new Error(`Gemini API Key 無效或無權限（${detail || res.status}）`);
+        }
+        // If HTTP 400 (e.g. "Request contains an invalid argument.") occurred with thinkingConfig,
+        // retry this same model once with plainConfig, otherwise move on to next model!
+        if (res.status === 400 && cIdx === 0 && configsToTry.length > 1) {
+          continue;
+        }
+        lastError = `Gemini API 錯誤 (${res.status})：${detail || '請稍後再試'}`;
+        break;
+      }
+
+      const data = await res.json();
+      const rawText: string =
+        data?.candidates?.[0]?.content?.parts
+          ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+          .map((p: { text?: string }) => p.text || '')
+          .join('') || '';
+      const boxes = parseJsonBoxes(rawText, pages[0].pageNum);
+      promoteWorkingGeminiModel(apiKey, model);
+      return { boxes, modelUsed: model };
+    }
   }
 
   if (sawRateLimit) {
