@@ -30,12 +30,12 @@ export const AI_PROVIDER_META: Record<
   }
 > = {
   gemini: {
-    name: 'Google Gemini（6 頁合 1 次・極速模式）',
+    name: 'Google Gemini（4 頁合 1 次・極速防卡死）',
     short: 'Gemini',
     keyUrl: 'https://aistudio.google.com/apikey',
     keyPlaceholder: '貼上 AIzaSy... 開頭的 Gemini API Key',
-    quotaHint: '免費申請・已開啟 6 頁合 1 次請求＋極速低思考模式，速度提升 3 倍以上',
-    batchSize: 6
+    quotaHint: '免費申請・4 頁合 1 次＋低思考極速＋25 秒防卡死自動切換模型',
+    batchSize: 4
   },
   groq: {
     name: 'Groq Llama 4 Vision（免費 1,000 次/天・不到 1 秒）',
@@ -173,6 +173,33 @@ function parseJsonBoxes(rawText: string, defaultPageNum: number): DetectedQuesti
   });
 }
 
+async function fetchWithAbortAndTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  userSignal?: AbortSignal
+): Promise<Response> {
+  if (userSignal?.aborted) throw new Error('USER_ABORTED');
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onUserAbort = () => controller.abort();
+  userSignal?.addEventListener('abort', onUserAbort, { once: true });
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (userSignal?.aborted) throw new Error('USER_ABORTED');
+    if (timedOut) throw new Error('REQUEST_TIMEOUT');
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    userSignal?.removeEventListener('abort', onUserAbort);
+  }
+}
+
 async function callGeminiBatch(
   apiKey: string,
   pages: VisionPageInput[],
@@ -222,20 +249,29 @@ async function callGeminiBatch(
 
     let res: Response;
     try {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal,
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: genConfig
-        })
-      });
+      res = await fetchWithAbortAndTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: genConfig
+          })
+        },
+        25000,
+        signal
+      );
     } catch (err) {
-      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-        throw new Error('USER_ABORTED');
+      if (err instanceof Error && err.message === 'USER_ABORTED') {
+        throw err;
       }
-      throw err;
+      if (err instanceof Error && err.message === 'REQUEST_TIMEOUT') {
+        lastError = `模型 ${model} 回應逾時（超過 25 秒），已自動切換下一個模型`;
+        continue;
+      }
+      lastError = err instanceof Error ? err.message : '網路連線異常';
+      continue;
     }
 
     if (res.status === 404) {
@@ -271,8 +307,10 @@ async function callGeminiBatch(
 
     const data = await res.json();
     const rawText: string =
-      data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') ||
-      '';
+      data?.candidates?.[0]?.content?.parts
+        ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+        .map((p: { text?: string }) => p.text || '')
+        .join('') || '';
     const boxes = parseJsonBoxes(rawText, pages[0].pageNum);
     promoteWorkingGeminiModel(apiKey, model);
     return { boxes, modelUsed: model };
@@ -313,26 +351,35 @@ async function callOpenAICompatibleVision(
     if (signal?.aborted) throw new Error('USER_ABORTED');
     let res: Response;
     try {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          ...extraHeaders
+      res = await fetchWithAbortAndTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+            ...extraHeaders
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.1,
+            max_tokens: 1200,
+            messages: [{ role: 'user', content }]
+          })
         },
-        signal,
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          max_tokens: 1200,
-          messages: [{ role: 'user', content }]
-        })
-      });
+        25000,
+        signal
+      );
     } catch (err) {
-      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-        throw new Error('USER_ABORTED');
+      if (err instanceof Error && err.message === 'USER_ABORTED') {
+        throw err;
       }
-      throw err;
+      if (err instanceof Error && err.message === 'REQUEST_TIMEOUT') {
+        lastError = `${providerLabel} (${model}) 回應逾時，已切換備用模型`;
+        continue;
+      }
+      lastError = err instanceof Error ? err.message : '網路連線異常';
+      continue;
     }
 
     if (res.status === 401 || res.status === 403) {
