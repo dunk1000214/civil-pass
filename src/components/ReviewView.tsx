@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckSquare,
+  Copy,
   Download,
   HelpCircle,
   Image as ImageIcon,
@@ -534,6 +535,33 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                           }}
                         />
                       </label>
+                      {!currentCard.imageData && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const topic = keyword || currentCard.front.split('\n')[0].slice(0, 40);
+                            const isCalcCard =
+                              currentCard.type === 'formula' ||
+                              currentCard.type === 'sop' ||
+                              ['struct_analysis', 'struct_design', 'geotech'].includes(
+                                currentCard.subjectId
+                              );
+                            const promptText = isCalcCard
+                              ? `請根據講義中的「【${topic}】」，製作一張適合台灣土木技師考試背誦的繁體中文視覺化決策流程／圖解比較圖，清楚畫出：\n1. 判斷分叉條件與對應的核心公式／係數（字體要大且清晰，避免密集小字）\n2. 關鍵應力／幾何示意與最容易搞混的考場地雷紅字提醒\n風格：白底黑字、重點用藍紅雙色標示、乾淨簡潔像工程手冊圖解。`
+                              : `請根據講義中的「【${topic}】」，製作一張繁體中文工程剖面示意與比較圖，清楚標示關鍵機具／構造名稱、作用原理箭頭、以及適用條件差異，風格乾淨像土木教科書彩色剖面圖，文字精簡不雜亂。`;
+                            try {
+                              await navigator.clipboard.writeText(promptText);
+                              onNotify(`📋 已複製「${topic.slice(0, 14)}」生圖指令！直接貼到 NotebookLM 對話即可生圖`);
+                            } catch {
+                              window.prompt('請複製以下 NotebookLM 生圖指令：', promptText);
+                            }
+                          }}
+                          className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                          title="自動帶入本卡主題，複製 NotebookLM 生圖提示詞"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-violet-500" /> 生圖指令
+                        </button>
+                      )}
                     </div>
 
                     {aiError && (
