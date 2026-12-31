@@ -39,6 +39,25 @@ interface Stroke {
   points: StrokePoint[];
 }
 
+/**
+ * Keeps handwritten strokes alive in memory per question/card ID so closing split-screen,
+ * minimizing, or switching tabs NEVER wipes out the user's unfinished scratchpad!
+ */
+const draftStrokesCache = new Map<string, Stroke[]>();
+
+function saveDraftStrokes(key: string, strokes: Stroke[]) {
+  if (!key) return;
+  if (strokes.length === 0) {
+    draftStrokesCache.delete(key);
+    return;
+  }
+  draftStrokesCache.set(key, strokes);
+  if (draftStrokesCache.size > 24) {
+    const oldestKey = draftStrokesCache.keys().next().value;
+    if (oldestKey !== undefined) draftStrokesCache.delete(oldestKey);
+  }
+}
+
 const PEN_COLORS = [
   { id: 'black', label: '黑筆', hex: '#0f172a' },
   { id: 'blue', label: '藍筆', hex: '#1d4ed8' },
@@ -294,15 +313,16 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     };
   }, []);
 
-  // Auto-clear clean grid paper when switching to a new question
+  // Restore cached strokes for this question/card (so closing split-screen or switching tabs NEVER wipes drafts!)
   useEffect(() => {
-    strokesRef.current = [];
+    const cached = draftStrokesCache.get(resetKey);
+    strokesRef.current = cached ? [...cached] : [];
     historyRef.current = [];
     activeStrokeRef.current = null;
     activePointerIdRef.current = null;
     activePointerTypeRef.current = null;
     prevEraserPtRef.current = null;
-    setStrokeCount(0);
+    setStrokeCount(strokesRef.current.length);
     setHistoryLen(0);
     redrawAll();
   }, [resetKey, redrawAll]);
@@ -350,6 +370,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
         erasedInDragRef.current = true;
       }
       strokesRef.current = remaining;
+      saveDraftStrokes(resetKey, remaining);
       setStrokeCount(remaining.length);
       redrawAll();
     }
@@ -464,6 +485,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     if (activeStrokeRef.current && activeStrokeRef.current.points.length > 0) {
       pushHistory(strokesRef.current);
       strokesRef.current = [...strokesRef.current, activeStrokeRef.current];
+      saveDraftStrokes(resetKey, strokesRef.current);
       setStrokeCount(strokesRef.current.length);
     }
     activeStrokeRef.current = null;
@@ -484,6 +506,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     const prevSnapshot = historyRef.current[historyRef.current.length - 1];
     historyRef.current = historyRef.current.slice(0, -1);
     strokesRef.current = prevSnapshot;
+    saveDraftStrokes(resetKey, prevSnapshot);
     setHistoryLen(historyRef.current.length);
     setStrokeCount(prevSnapshot.length);
     redrawAll();
@@ -494,6 +517,7 @@ export const ScratchpadCanvas: React.FC<ScratchpadCanvasProps> = ({
     pushHistory(strokesRef.current);
     strokesRef.current = [];
     activeStrokeRef.current = null;
+    saveDraftStrokes(resetKey, []);
     setStrokeCount(0);
     redrawAll();
   };

@@ -26,6 +26,12 @@ import { SubjectsView } from './components/SubjectsView';
 import { TodayView } from './components/TodayView';
 import { getSubjectById, SUBJECTS } from './data/subjects';
 import { explainCardVisually, extractCardSearchTerm } from './lib/aiExplain';
+import {
+  getMasteryAssessment,
+  gradeCardHandwritingWithAI,
+  gradeCardTextWithAI,
+  gradeHandwritingWithAI
+} from './lib/aiGradeHandwriting';
 import { COMPANION_STAGES } from './lib/companion';
 import { addDaysISO, daysUntil, todayISO } from './lib/date';
 import {
@@ -101,6 +107,10 @@ export default function App() {
   const [aiExplainPending, setAiExplainPending] = useState<Record<string, string>>({});
   const [aiExplainErrors, setAiExplainErrors] = useState<Record<string, string>>({});
   const pendingExplainRef = useRef<Set<string>>(new Set());
+
+  const [aiGradePending, setAiGradePending] = useState<Record<string, string>>({});
+  const [aiGradeErrors, setAiGradeErrors] = useState<Record<string, string>>({});
+  const pendingGradeRef = useRef<Set<string>>(new Set());
 
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
@@ -867,6 +877,111 @@ export default function App() {
     [state.settings, updateState, showNotice]
   );
 
+  const handleRequestExampleAiGrade = useCallback(
+    async (ex: BlindExample, canvasDataUrl: string) => {
+      if (pendingGradeRef.current.has(ex.id)) return;
+      pendingGradeRef.current.add(ex.id);
+      const label = ex.exampleLabel.slice(0, 16) || '計算題';
+      setAiGradePending((prev) => ({ ...prev, [ex.id]: label }));
+      setAiGradeErrors((prev) => {
+        if (!prev[ex.id]) return prev;
+        const next = { ...prev };
+        delete next[ex.id];
+        return next;
+      });
+      showNotice(`⏳ 背景批改「${label}」中…可先縮小、看別題或切分頁，完成會自動存題！`);
+      try {
+        const result = await gradeHandwritingWithAI(ex, canvasDataUrl, stateRef.current.settings);
+        const now = new Date().toISOString();
+        const saved: SavedAiGrade = {
+          feedbackMarkdown: result.feedbackMarkdown,
+          memoSuggestion: result.memoSuggestion,
+          scoreOutOf25: result.scoreOutOf25,
+          providerLabel: result.providerLabel,
+          gradedAt: now
+        };
+        updateState((prev) => ({
+          ...prev,
+          examples: prev.examples.map((item) =>
+            item.id === ex.id ? { ...item, lastAiGrade: saved, updatedAt: now } : item
+          )
+        }));
+        const assess = getMasteryAssessment(result.scoreOutOf25);
+        const scoreTag =
+          typeof result.scoreOutOf25 === 'number'
+            ? `（預估 ${result.scoreOutOf25}/25 分${assess ? ` · ${assess.label}` : ''}）`
+            : '';
+        showNotice(`✨ 「${label}」AI 批改完成${scoreTag}，已自動存題！`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'AI 批改發生未知錯誤';
+        setAiGradeErrors((prev) => ({ ...prev, [ex.id]: msg }));
+        showNotice(`⚠️ 「${label}」AI 批改未完成：${msg}`);
+      } finally {
+        pendingGradeRef.current.delete(ex.id);
+        setAiGradePending((prev) => {
+          const next = { ...prev };
+          delete next[ex.id];
+          return next;
+        });
+      }
+    },
+    [updateState, showNotice]
+  );
+
+  const handleRequestCardAiGrade = useCallback(
+    async (card: StudyCard, payload: { mode: 'draw' | 'type'; data: string }) => {
+      if (pendingGradeRef.current.has(card.id)) return;
+      pendingGradeRef.current.add(card.id);
+      const label = extractCardSearchTerm(card).slice(0, 14) || '這張卡片';
+      setAiGradePending((prev) => ({ ...prev, [card.id]: label }));
+      setAiGradeErrors((prev) => {
+        if (!prev[card.id]) return prev;
+        const next = { ...prev };
+        delete next[card.id];
+        return next;
+      });
+      showNotice(`⏳ 背景批改「${label}」中…可先看別張卡或切分頁，完成會自動存卡！`);
+      try {
+        const result =
+          payload.mode === 'type'
+            ? await gradeCardTextWithAI(card, payload.data, stateRef.current.settings)
+            : await gradeCardHandwritingWithAI(card, payload.data, stateRef.current.settings);
+        const now = new Date().toISOString();
+        const saved: SavedAiGrade = {
+          feedbackMarkdown: result.feedbackMarkdown,
+          memoSuggestion: result.memoSuggestion,
+          scoreOutOf25: result.scoreOutOf25,
+          providerLabel: result.providerLabel,
+          gradedAt: now
+        };
+        updateState((prev) => ({
+          ...prev,
+          cards: prev.cards.map((item) =>
+            item.id === card.id ? { ...item, lastAiGrade: saved, updatedAt: now } : item
+          )
+        }));
+        const assess = getMasteryAssessment(result.scoreOutOf25);
+        const scoreTag =
+          typeof result.scoreOutOf25 === 'number'
+            ? `（預估 ${result.scoreOutOf25}/25 分${assess ? ` · ${assess.label}` : ''}）`
+            : '';
+        showNotice(`✨ 「${label}」AI 批改完成${scoreTag}，已自動存卡！`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'AI 批改發生未知錯誤';
+        setAiGradeErrors((prev) => ({ ...prev, [card.id]: msg }));
+        showNotice(`⚠️ 「${label}」AI 批改未完成：${msg}`);
+      } finally {
+        pendingGradeRef.current.delete(card.id);
+        setAiGradePending((prev) => {
+          const next = { ...prev };
+          delete next[card.id];
+          return next;
+        });
+      }
+    },
+    [updateState, showNotice]
+  );
+
   const handleSaveAiConfig = (patch: {
     aiVisionProvider?: AiVisionProvider;
     geminiApiKey?: string;
@@ -1247,6 +1362,9 @@ export default function App() {
             onUpdateExampleImage={handleUpdateExampleImage}
             onUpdateExampleNote={handleUpdateExampleNote}
             onUpdateExampleAiGrade={handleUpdateExampleAiGrade}
+            aiGradePending={aiGradePending}
+            aiGradeErrors={aiGradeErrors}
+            onRequestExampleAiGrade={handleRequestExampleAiGrade}
             onOpenPdfCropper={(subjectId) => {
               setPdfModalSubjectId(subjectId);
               setPdfModalOpen(true);
@@ -1275,6 +1393,9 @@ export default function App() {
             aiExplainPending={aiExplainPending}
             aiExplainErrors={aiExplainErrors}
             onRequestVisualExplain={handleRequestVisualExplain}
+            aiGradePending={aiGradePending}
+            aiGradeErrors={aiGradeErrors}
+            onRequestCardAiGrade={handleRequestCardAiGrade}
             onChangeCardsSubject={handleChangeCardsSubject}
             onDeleteCard={handleDeleteCard}
             onDeleteCardsBatch={handleDeleteCardsBatch}
@@ -1370,13 +1491,25 @@ export default function App() {
       {/* Confetti & Achievement Celebration Overlay */}
       <CelebrationOverlay event={celebration} onDone={() => setCelebration(null)} />
 
-      {/* Floating Background AI Status Pill (non-blocking while browsing other cards/tabs) */}
-      {Object.keys(aiExplainPending).length > 0 && (
-        <div className="fixed bottom-20 md:bottom-5 left-4 z-40 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-amber-500 text-white text-xs font-bold shadow-lg max-w-[calc(100vw-2rem)]">
-          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-          <span className="truncate">
-            背景生成 AI 圖解中（{Object.keys(aiExplainPending).length} 張）· 可自由翻卡切頁
-          </span>
+      {/* Floating Background AI Status Pills (non-blocking while browsing other cards/tabs) */}
+      {(Object.keys(aiExplainPending).length > 0 || Object.keys(aiGradePending).length > 0) && (
+        <div className="fixed bottom-20 md:bottom-5 left-4 z-40 flex flex-col gap-1.5 max-w-[calc(100vw-2rem)]">
+          {Object.keys(aiGradePending).length > 0 && (
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-violet-600 text-white text-xs font-bold shadow-lg">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">
+                背景 AI 批改中（{Object.values(aiGradePending).join('、')}）· 可先看別題或切頁
+              </span>
+            </div>
+          )}
+          {Object.keys(aiExplainPending).length > 0 && (
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-amber-500 text-white text-xs font-bold shadow-lg">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">
+                背景生成 AI 圖解中（{Object.keys(aiExplainPending).length} 張）· 可自由翻卡切頁
+              </span>
+            </div>
+          )}
         </div>
       )}
 

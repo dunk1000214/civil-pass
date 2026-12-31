@@ -35,8 +35,8 @@ import {
 } from '../data/subjects';
 import {
   COMMON_ERROR_TAGS,
-  GradeHandwritingResult,
-  gradeHandwritingWithAI,
+  extractScoreOutOf25,
+  getMasteryAssessment,
   parseSopSteps
 } from '../lib/aiGradeHandwriting';
 import { daysUntil, todayISO } from '../lib/date';
@@ -70,6 +70,9 @@ interface PracticeViewProps {
   onUpdateExampleImage: (exampleId: string, imageData: string | undefined) => void;
   onUpdateExampleNote: (exampleId: string, note: string) => void;
   onUpdateExampleAiGrade: (exampleId: string, grade: SavedAiGrade | null) => void;
+  aiGradePending: Record<string, string>;
+  aiGradeErrors: Record<string, string>;
+  onRequestExampleAiGrade: (ex: BlindExample, canvasDataUrl: string) => void;
   onOpenPdfCropper: (defaultSubjectId: SubjectId) => void;
   onDeleteExample: (exampleId: string) => void;
   onDeleteExamplesBatch: (ids: string[]) => void;
@@ -87,6 +90,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   onUpdateExampleImage,
   onUpdateExampleNote,
   onUpdateExampleAiGrade,
+  aiGradePending,
+  aiGradeErrors,
+  onRequestExampleAiGrade,
   onOpenPdfCropper,
   onDeleteExample,
   onDeleteExamplesBatch,
@@ -124,10 +130,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [trimBusy, setTrimBusy] = useState<boolean>(false);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [noteOpen, setNoteOpen] = useState<boolean>(false);
+  const [noteEditing, setNoteEditing] = useState<boolean>(false);
+  const [noteExpanded, setNoteExpanded] = useState<boolean>(false);
   const [checkedFlaws, setCheckedFlaws] = useState<Set<string>>(new Set());
-  const [aiGrading, setAiGrading] = useState<boolean>(false);
-  const [aiGradeResult, setAiGradeResult] = useState<GradeHandwritingResult | null>(null);
-  const [aiGradeError, setAiGradeError] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [poolSearch, setPoolSearch] = useState<string>('');
@@ -245,8 +250,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     setNoteDraft(activeEx?.personalNote || '');
     setNoteOpen(Boolean(activeEx?.personalNote));
     setCheckedFlaws(new Set());
-    setAiGradeResult(null);
-    setAiGradeError(null);
+    setNoteEditing(false);
+    setNoteExpanded(false);
   }, [activeEx?.id, activeEx?.personalNote]);
 
   const appendMemoLine = (newLines: string[]) => {
@@ -258,6 +263,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     onUpdateExampleNote(activeEx.id, merged);
     setNoteDraft(merged);
     setNoteOpen(true);
+    setNoteEditing(false);
   };
 
   const toggleFlawTag = (tag: string) => {
@@ -276,29 +282,24 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     setCheckedFlaws(new Set());
   };
 
-  const handleAiGradeScratchpad = async (canvasDataUrl: string) => {
+  const aiGrading = activeEx ? Boolean(aiGradePending[activeEx.id]) : false;
+  const aiGradeError = activeEx ? aiGradeErrors[activeEx.id] || null : null;
+  const displayedExGrade = activeEx?.lastAiGrade || null;
+  const exGradeScore =
+    displayedExGrade?.scoreOutOf25 ??
+    (displayedExGrade ? extractScoreOutOf25(displayedExGrade.feedbackMarkdown) : undefined);
+  const exMasteryAssess = getMasteryAssessment(exGradeScore);
+
+  const handleAiGradeScratchpad = (canvasDataUrl: string) => {
     if (!activeEx || aiGrading) return;
-    setAiGrading(true);
-    setAiGradeError(null);
-    try {
-      const result = await gradeHandwritingWithAI(activeEx, canvasDataUrl, state.settings);
-      setAiGradeResult(result);
-      onUpdateExampleAiGrade(activeEx.id, {
-        feedbackMarkdown: result.feedbackMarkdown,
-        memoSuggestion: result.memoSuggestion,
-        providerLabel: result.providerLabel,
-        gradedAt: new Date().toISOString()
-      });
-    } catch (err) {
-      setAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
-    } finally {
-      setAiGrading(false);
-    }
+    onRequestExampleAiGrade(activeEx, canvasDataUrl);
   };
 
-  const displayedExGrade = aiGradeResult
-    ? { ...aiGradeResult, gradedAt: activeEx?.lastAiGrade?.gradedAt }
-    : activeEx?.lastAiGrade || null;
+  const handleRateAndNext = (ratedHintLevel: number, failed: boolean) => {
+    if (!activeEx) return;
+    onRateExample(activeEx.id, ratedHintLevel, failed, mode);
+    handleDrawNext();
+  };
 
   const compressAndAttachImage = async (file: File, targetId: string) => {
     const dataUrl = await compressImageFile(file, 960);
@@ -871,45 +872,78 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 </div>
               )}
 
-              {/* AI Handwriting Grade Feedback (when triggered from inline scratchpad) */}
-              {(aiGradeResult || aiGradeError) && (
-                <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
+              {/* AI Handwriting Grade Feedback (when triggered from inline scratchpad or saved) */}
+              {(displayedExGrade || aiGradeError) && (
+                <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300 flex-wrap">
                       <Sparkles className="w-4 h-4" />
-                      AI 手寫草稿批改{aiGradeResult ? `（${aiGradeResult.providerLabel}）` : ''}
+                      AI 手寫草稿批改{displayedExGrade ? `（${displayedExGrade.providerLabel}）` : ''}
+                      {displayedExGrade?.gradedAt && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15">
+                          已存題 {displayedExGrade.gradedAt.slice(5, 10)}
+                        </span>
+                      )}
+                      {exMasteryAssess && typeof exGradeScore === 'number' && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${exMasteryAssess.badgeCls}`}>
+                          {exGradeScore}/25 分 · {exMasteryAssess.label}
+                        </span>
+                      )}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAiGradeResult(null);
-                        setAiGradeError(null);
-                      }}
-                      className="text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-                    >
-                      關閉
-                    </button>
+                    {activeEx?.lastAiGrade && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateExampleAiGrade(activeEx.id, null)}
+                        className="text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                      >
+                        清除紀錄
+                      </button>
+                    )}
                   </div>
                   {aiGradeError ? (
                     <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
                   ) : (
-                    aiGradeResult && (
+                    displayedExGrade && (
                       <>
                         <RichContent
-                          content={aiGradeResult.feedbackMarkdown}
+                          content={displayedExGrade.feedbackMarkdown}
                           className="text-sm leading-relaxed"
                         />
-                        {aiGradeResult.memoSuggestion && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              appendMemoLine([`• 【AI訂正】${aiGradeResult.memoSuggestion}`])
-                            }
-                            className="tap-scale inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-bold cursor-pointer"
-                          >
-                            📌 一鍵把這句防呆金句存進備忘
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {exMasteryAssess && activeEx && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRateAndNext(
+                                  exMasteryAssess.exampleHintLevel,
+                                  exMasteryAssess.exampleFailed
+                                )
+                              }
+                              className="tap-scale inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
+                            >
+                              ✨ {exMasteryAssess.shortAction}（
+                              {
+                                previewExampleSchedule(
+                                  activeEx,
+                                  exMasteryAssess.exampleHintLevel,
+                                  exMasteryAssess.exampleFailed
+                                ).label
+                              }
+                              ）
+                            </button>
+                          )}
+                          {displayedExGrade.memoSuggestion && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                appendMemoLine([`• 【AI訂正】${displayedExGrade.memoSuggestion}`])
+                              }
+                              className="tap-scale inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer"
+                            >
+                              📌 一鍵存進防呆備忘
+                            </button>
+                          )}
+                        </div>
                       </>
                     )
                   )}
@@ -1044,42 +1078,79 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   )}
                 </div>
 
-                {/* Feature 1: Personal Mistake Memo / Exam Reminder */}
+                {/* Feature 1: Personal Mistake Memo / Exam Reminder (with Markdown + KaTeX rendering & expandable editor) */}
                 <div className="rounded-xl border border-[var(--border)] overflow-hidden">
                   {noteOpen ? (
-                    <div className="p-3.5 bg-[var(--surface)] space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="p-3.5 bg-[var(--surface)] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--warning)]">
                           <StickyNote className="w-3.5 h-3.5" /> 個人防呆備忘（錯因／考場提醒）
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onUpdateExampleNote(activeEx.id, noteDraft.trim());
-                            if (!noteDraft.trim()) setNoteOpen(false);
-                          }}
-                          className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] cursor-pointer"
-                        >
-                          儲存備忘
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {noteEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setNoteExpanded((v) => !v)}
+                                className="text-xs font-semibold px-2 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+                              >
+                                {noteExpanded ? '縮小欄位' : '放大編輯'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const cleaned = noteDraft.trim();
+                                  onUpdateExampleNote(activeEx.id, cleaned);
+                                  setNoteEditing(false);
+                                  if (!cleaned) setNoteOpen(false);
+                                }}
+                                className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] cursor-pointer"
+                              >
+                                儲存並預覽
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setNoteEditing(true)}
+                              className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-[var(--fg)] cursor-pointer"
+                            >
+                              ✏️ 編輯備忘
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <textarea
-                        rows={2}
-                        value={noteDraft}
-                        onChange={(e) => setNoteDraft(e.target.value)}
-                        onBlur={() => {
-                          if (noteDraft.trim() !== (activeEx.personalNote || '').trim()) {
-                            onUpdateExampleNote(activeEx.id, noteDraft.trim());
-                          }
-                        }}
-                        placeholder="例：別忘記先檢核最外層拉力筋應變 εt，壓力筋未降伏時要用 fs' = 6120(c-d')/c！"
-                        className="w-full px-3 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-sm text-[var(--fg)] resize-y"
-                      />
+
+                      {noteEditing || !noteDraft.trim() ? (
+                        <textarea
+                          rows={noteExpanded ? 9 : 4}
+                          value={noteDraft}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          onBlur={() => {
+                            if (noteDraft.trim() !== (activeEx.personalNote || '').trim()) {
+                              onUpdateExampleNote(activeEx.id, noteDraft.trim());
+                            }
+                          }}
+                          placeholder="例：別忘記先檢核最外層拉力筋應變 $\varepsilon_t$，壓力筋未降伏時要用 $f_s' = 6120(c-d')/c$！"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] focus:border-[var(--primary)] focus:outline-none text-sm text-[var(--fg)] leading-relaxed resize-y"
+                        />
+                      ) : (
+                        <div
+                          onClick={() => setNoteEditing(true)}
+                          title="點擊可編輯內容"
+                          className="px-3.5 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)]/50 transition cursor-text"
+                        >
+                          <RichContent content={noteDraft} className="text-sm leading-relaxed" />
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setNoteOpen(true)}
+                      onClick={() => {
+                        setNoteOpen(true);
+                        setNoteEditing(true);
+                      }}
                       className="tap-scale w-full min-h-[44px] px-4 py-2.5 text-left text-xs sm:text-sm font-medium text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--surface)] transition flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <span className="inline-flex items-center gap-2">
@@ -1660,9 +1731,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
               {/* AI Handwriting Grade Feedback right inside Split Mode */}
               {(displayedExGrade || aiGradeError) && (
-                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-1.5">
+                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 flex-wrap">
                       <Sparkles className="w-3.5 h-3.5" />
                       AI 手寫批改{displayedExGrade ? `（${displayedExGrade.providerLabel}）` : ''}
                       {displayedExGrade?.gradedAt && (
@@ -1670,20 +1741,21 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                           已存題
                         </span>
                       )}
+                      {exMasteryAssess && typeof exGradeScore === 'number' && (
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${exMasteryAssess.badgeCls}`}>
+                          {exGradeScore}/25 · {exMasteryAssess.label}
+                        </span>
+                      )}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAiGradeResult(null);
-                        setAiGradeError(null);
-                        if (activeEx?.lastAiGrade) {
-                          onUpdateExampleAiGrade(activeEx.id, null);
-                        }
-                      }}
-                      className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                    >
-                      {activeEx?.lastAiGrade ? '清除紀錄' : '關閉'}
-                    </button>
+                    {activeEx?.lastAiGrade && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateExampleAiGrade(activeEx.id, null)}
+                        className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                      >
+                        清除紀錄
+                      </button>
+                    )}
                   </div>
                   {aiGradeError ? (
                     <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
@@ -1694,17 +1766,34 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                           content={displayedExGrade.feedbackMarkdown}
                           className="text-xs sm:text-sm leading-relaxed"
                         />
-                        {displayedExGrade.memoSuggestion && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              appendMemoLine([`• 【AI訂正】${displayedExGrade.memoSuggestion}`])
-                            }
-                            className="tap-scale inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            📌 存成防呆備忘
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {exMasteryAssess && activeEx && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setScratchpadFullscreen(false);
+                                handleRateAndNext(
+                                  exMasteryAssess.exampleHintLevel,
+                                  exMasteryAssess.exampleFailed
+                                );
+                              }}
+                              className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-[11px] font-bold cursor-pointer"
+                            >
+                              ✨ {exMasteryAssess.shortAction}
+                            </button>
+                          )}
+                          {displayedExGrade.memoSuggestion && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                appendMemoLine([`• 【AI訂正】${displayedExGrade.memoSuggestion}`])
+                              }
+                              className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              📌 存成防呆備忘
+                            </button>
+                          )}
+                        </div>
                       </>
                     )
                   )}

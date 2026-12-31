@@ -28,6 +28,7 @@ export interface SubjectDef {
 export interface SavedAiGrade {
   feedbackMarkdown: string;
   memoSuggestion?: string;
+  scoreOutOf25?: number;
   providerLabel: string;
   gradedAt: string;
 }

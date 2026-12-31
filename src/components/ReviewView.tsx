@@ -22,9 +22,8 @@ import {
 import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/subjects';
 import { buildVisualSearchUrls } from '../lib/aiExplain';
 import {
-  GradeHandwritingResult,
-  gradeCardHandwritingWithAI,
-  gradeCardTextWithAI
+  extractScoreOutOf25,
+  getMasteryAssessment
 } from '../lib/aiGradeHandwriting';
 import { todayISO } from '../lib/date';
 import { compressImageFile } from '../lib/imageStitch';
@@ -52,6 +51,9 @@ interface ReviewViewProps {
   aiExplainPending: Record<string, string>;
   aiExplainErrors: Record<string, string>;
   onRequestVisualExplain: (card: StudyCard) => void;
+  aiGradePending: Record<string, string>;
+  aiGradeErrors: Record<string, string>;
+  onRequestCardAiGrade: (card: StudyCard, payload: { mode: 'draw' | 'type'; data: string }) => void;
   onChangeCardsSubject: (ids: string[], newSubjectId: SubjectId) => void;
   onDeleteCard: (cardId: string) => void;
   onDeleteCardsBatch: (ids: string[]) => void;
@@ -72,6 +74,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   aiExplainPending,
   aiExplainErrors,
   onRequestVisualExplain,
+  aiGradePending,
+  aiGradeErrors,
+  onRequestCardAiGrade,
   onChangeCardsSubject,
   onDeleteCard,
   onDeleteCardsBatch,
@@ -95,9 +100,6 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const [splitLayout, setSplitLayout] = useState<'vertical' | 'horizontal'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'horizontal' : 'vertical'
   );
-  const [cardAiGrading, setCardAiGrading] = useState<boolean>(false);
-  const [cardAiGradeResult, setCardAiGradeResult] = useState<GradeHandwritingResult | null>(null);
-  const [cardAiGradeError, setCardAiGradeError] = useState<string | null>(null);
   const [zoomImg, setZoomImg] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -146,60 +148,27 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const currentCard = studyDeck.find((c) => c.id === currentCardId) || studyDeck[0] || null;
   const aiLoading = currentCard ? Boolean(aiExplainPending[currentCard.id]) : false;
   const aiError = currentCard ? aiExplainErrors[currentCard.id] || '' : '';
+  const cardAiGrading = currentCard ? Boolean(aiGradePending[currentCard.id]) : false;
+  const cardAiGradeError = currentCard ? aiGradeErrors[currentCard.id] || null : null;
+  const displayedCardGrade = currentCard?.lastAiGrade || null;
+  const cardGradeScore =
+    displayedCardGrade?.scoreOutOf25 ??
+    (displayedCardGrade ? extractScoreOutOf25(displayedCardGrade.feedbackMarkdown) : undefined);
+  const cardMasteryAssess = getMasteryAssessment(cardGradeScore);
 
   useEffect(() => {
-    setCardAiGradeResult(null);
-    setCardAiGradeError(null);
     setTypedAnswer('');
   }, [currentCard?.id]);
 
-  const handleAiGradeCard = async (canvasDataUrl: string) => {
+  const handleAiGradeCard = (canvasDataUrl: string) => {
     if (!currentCard || cardAiGrading) return;
-    setCardAiGrading(true);
-    setCardAiGradeError(null);
-    try {
-      const result = await gradeCardHandwritingWithAI(currentCard, canvasDataUrl, state.settings);
-      setCardAiGradeResult(result);
-      onUpdateCardVisual(currentCard.id, {
-        lastAiGrade: {
-          feedbackMarkdown: result.feedbackMarkdown,
-          memoSuggestion: result.memoSuggestion,
-          providerLabel: result.providerLabel,
-          gradedAt: new Date().toISOString()
-        }
-      });
-    } catch (err) {
-      setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
-    } finally {
-      setCardAiGrading(false);
-    }
+    onRequestCardAiGrade(currentCard, { mode: 'draw', data: canvasDataUrl });
   };
 
-  const handleAiGradeCardText = async () => {
+  const handleAiGradeCardText = () => {
     if (!currentCard || cardAiGrading || !typedAnswer.trim()) return;
-    setCardAiGrading(true);
-    setCardAiGradeError(null);
-    try {
-      const result = await gradeCardTextWithAI(currentCard, typedAnswer, state.settings);
-      setCardAiGradeResult(result);
-      onUpdateCardVisual(currentCard.id, {
-        lastAiGrade: {
-          feedbackMarkdown: result.feedbackMarkdown,
-          memoSuggestion: result.memoSuggestion,
-          providerLabel: result.providerLabel,
-          gradedAt: new Date().toISOString()
-        }
-      });
-    } catch (err) {
-      setCardAiGradeError(err instanceof Error ? err.message : 'AI 批改發生未知錯誤');
-    } finally {
-      setCardAiGrading(false);
-    }
+    onRequestCardAiGrade(currentCard, { mode: 'type', data: typedAnswer });
   };
-
-  const displayedCardGrade = cardAiGradeResult
-    ? { ...cardAiGradeResult, gradedAt: currentCard?.lastAiGrade?.gradedAt }
-    : currentCard?.lastAiGrade || null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -719,33 +688,59 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   </div>
                 )}
 
-                {(cardAiGradeResult || cardAiGradeError) && (
-                  <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
+                {(displayedCardGrade || cardAiGradeError) && (
+                  <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300 flex-wrap">
                         <Sparkles className="w-4 h-4" />
                         AI 默寫批改
-                        {cardAiGradeResult ? `（${cardAiGradeResult.providerLabel}）` : ''}
+                        {displayedCardGrade ? `（${displayedCardGrade.providerLabel}）` : ''}
+                        {displayedCardGrade?.gradedAt && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                            已存卡 {displayedCardGrade.gradedAt.slice(5, 10)}
+                          </span>
+                        )}
+                        {cardMasteryAssess && typeof cardGradeScore === 'number' && (
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${cardMasteryAssess.badgeCls}`}>
+                            {cardGradeScore}/25 分 · {cardMasteryAssess.label}
+                          </span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCardAiGradeResult(null);
-                          setCardAiGradeError(null);
-                        }}
-                        className="text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
-                      >
-                        關閉
-                      </button>
+                      {currentCard?.lastAiGrade && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateCardVisual(currentCard.id, { lastAiGrade: null })}
+                          className="text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                        >
+                          清除紀錄
+                        </button>
+                      )}
                     </div>
                     {cardAiGradeError ? (
                       <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
                     ) : (
-                      cardAiGradeResult && (
-                        <RichContent
-                          content={cardAiGradeResult.feedbackMarkdown}
-                          className="text-sm leading-relaxed"
-                        />
+                      displayedCardGrade && (
+                        <>
+                          <RichContent
+                            content={displayedCardGrade.feedbackMarkdown}
+                            className="text-sm leading-relaxed"
+                          />
+                          {cardMasteryAssess && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onRateCard(currentCard.id, cardMasteryAssess.cardQuality);
+                                setFlipped(false);
+                                setCurrentCardId(null);
+                              }}
+                              className="tap-scale w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
+                            >
+                              ✨ 套用 AI 判定「{cardMasteryAssess.cardQualityLabel}」（
+                              {previewNextInterval(currentCard, cardMasteryAssess.cardQuality).label}
+                              ）→ 下一張
+                            </button>
+                          )}
+                        </>
                       )
                     )}
                   </div>
@@ -1299,9 +1294,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               </div>
 
               {(displayedCardGrade || cardAiGradeError) && (
-                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-1.5">
+                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 flex-wrap">
                       <Sparkles className="w-3.5 h-3.5" />
                       AI 默寫批改
                       {displayedCardGrade ? `（${displayedCardGrade.providerLabel}）` : ''}
@@ -1310,29 +1305,48 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                           已存卡
                         </span>
                       )}
+                      {cardMasteryAssess && typeof cardGradeScore === 'number' && (
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${cardMasteryAssess.badgeCls}`}>
+                          {cardGradeScore}/25 · {cardMasteryAssess.label}
+                        </span>
+                      )}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCardAiGradeResult(null);
-                        setCardAiGradeError(null);
-                        if (currentCard?.lastAiGrade) {
-                          onUpdateCardVisual(currentCard.id, { lastAiGrade: null });
-                        }
-                      }}
-                      className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                    >
-                      {currentCard?.lastAiGrade ? '清除紀錄' : '關閉'}
-                    </button>
+                    {currentCard?.lastAiGrade && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateCardVisual(currentCard.id, { lastAiGrade: null })}
+                        className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
+                      >
+                        清除紀錄
+                      </button>
+                    )}
                   </div>
                   {cardAiGradeError ? (
                     <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
                   ) : (
                     displayedCardGrade && (
-                      <RichContent
-                        content={displayedCardGrade.feedbackMarkdown}
-                        className="text-xs sm:text-sm leading-relaxed"
-                      />
+                      <>
+                        <RichContent
+                          content={displayedCardGrade.feedbackMarkdown}
+                          className="text-xs sm:text-sm leading-relaxed"
+                        />
+                        {cardMasteryAssess && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onRateCard(currentCard.id, cardMasteryAssess.cardQuality);
+                              setFlipped(false);
+                              setCurrentCardId(null);
+                              setScratchpadFullscreen(false);
+                            }}
+                            className="tap-scale w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
+                          >
+                            ✨ 套用判定「{cardMasteryAssess.cardQualityLabel}」（
+                            {previewNextInterval(currentCard, cardMasteryAssess.cardQuality).label}
+                            ）→ 下一張
+                          </button>
+                        )}
+                      </>
                     )
                   )}
                 </div>
