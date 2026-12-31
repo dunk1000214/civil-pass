@@ -156,8 +156,11 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
     (displayedCardGrade ? extractScoreOutOf25(displayedCardGrade.feedbackMarkdown) : undefined);
   const cardMasteryAssess = getMasteryAssessment(cardGradeScore);
 
+  const [peekImage, setPeekImage] = useState<boolean>(false);
+
   useEffect(() => {
     setTypedAnswer('');
+    setPeekImage(false);
   }, [currentCard?.id]);
 
   const handleAiGradeCard = (canvasDataUrl: string) => {
@@ -438,36 +441,37 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               )}
               <RichContent content={currentCard.front} className="text-base sm:text-lg" />
 
-              {currentCard.imageData && (
-                <div className="space-y-1.5">
-                  <div
-                    onClick={() => setZoomImg(currentCard.imageData!)}
-                    className="relative inline-block max-w-full rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
-                    title="點擊放大檢視示意圖"
-                  >
-                    <img
-                      src={currentCard.imageData}
-                      alt="現場示意圖"
-                      className="max-h-72 object-contain"
-                    />
-                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/65 text-white text-[11px] font-semibold">
-                      <ZoomIn className="w-3 h-3" /> 放大
+              {currentCard.imageData && !flipped && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--muted)]">
+                      <ImageIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      已附記憶圖解（防爆雷：翻開答案時顯示）
                     </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                    <span>✓ 已附記憶示意圖（已自動同步雲端）</span>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm('確定移除這張卡片的示意圖嗎？')) {
-                          onUpdateCardVisual(currentCard.id, { imageData: null });
-                        }
-                      }}
-                      className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
+                      onClick={() => setPeekImage((v) => !v)}
+                      className="text-[11px] font-bold text-[var(--primary)] hover:underline cursor-pointer shrink-0"
                     >
-                      <X className="w-3.5 h-3.5 shrink-0" /> 移除圖
+                      {peekImage ? '隱藏圖解' : '先偷看圖'}
                     </button>
                   </div>
+                  {peekImage && (
+                    <div
+                      onClick={() => setZoomImg(currentCard.imageData!)}
+                      className="relative inline-block max-w-full rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
+                      title="點擊放大檢視示意圖"
+                    >
+                      <img
+                        src={currentCard.imageData}
+                        alt="記憶圖解"
+                        className="max-h-72 object-contain"
+                      />
+                      <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/65 text-white text-[11px] font-semibold">
+                        <ZoomIn className="w-3 h-3" /> 放大
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -759,6 +763,39 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               </div>
             ) : (
               <div className="card-reveal px-5 sm:px-7 py-5 bg-[var(--surface)] border-t border-[var(--border)] space-y-5">
+                {currentCard.imageData && (
+                  <div className="space-y-1.5">
+                    <div
+                      onClick={() => setZoomImg(currentCard.imageData!)}
+                      className="relative inline-block max-w-full rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
+                      title="點擊放大檢視示意圖"
+                    >
+                      <img
+                        src={currentCard.imageData}
+                        alt="記憶示意圖"
+                        className="max-h-80 object-contain"
+                      />
+                      <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/65 text-white text-[11px] font-semibold">
+                        <ZoomIn className="w-3 h-3" /> 放大
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                      <span>✓ 記憶示意圖（已自動同步雲端）</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('確定移除這張卡片的示意圖嗎？')) {
+                            onUpdateCardVisual(currentCard.id, { imageData: null });
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 text-[var(--error)] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <X className="w-3.5 h-3.5 shrink-0" /> 移除圖
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <RichContent content={currentCard.back} className="text-base" />
 
                 {/* Saved AI Plain-Language Visual Explanation */}
@@ -1263,23 +1300,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               )}
               <RichContent content={currentCard.front} className="text-sm sm:text-base" />
 
-              {currentCard.imageData && (
-                <div
-                  onClick={() => setZoomImg(currentCard.imageData!)}
-                  className="relative rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
-                >
-                  <img
-                    src={currentCard.imageData}
-                    alt="現場示意圖"
-                    className="w-full max-h-48 object-contain"
-                  />
-                  <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
-                    <ZoomIn className="w-3 h-3" /> 放大
-                  </span>
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border)]">
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border)]">
                 <button
                   type="button"
                   onClick={() => setFlipped((v) => !v)}
@@ -1291,6 +1312,11 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 >
                   {flipped ? '✓ 隱藏標準答案' : '翻開標準答案核對'}
                 </button>
+                {currentCard.imageData && !flipped && (
+                  <span className="text-[11px] text-[var(--muted)]">
+                    🖼️ 已附圖解（翻開答案時顯示）
+                  </span>
+                )}
               </div>
 
               {(displayedCardGrade || cardAiGradeError) && (
@@ -1353,10 +1379,25 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
               )}
 
               {flipped && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-1.5">
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-2">
                   <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
                     標準答案／考場得分重點
                   </div>
+                  {currentCard.imageData && (
+                    <div
+                      onClick={() => setZoomImg(currentCard.imageData!)}
+                      className="relative rounded-xl border border-[var(--border)] bg-white overflow-hidden cursor-zoom-in"
+                    >
+                      <img
+                        src={currentCard.imageData}
+                        alt="記憶示意圖"
+                        className="w-full max-h-56 object-contain"
+                      />
+                      <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold">
+                        <ZoomIn className="w-3 h-3" /> 放大
+                      </span>
+                    </div>
+                  )}
                   <RichContent content={currentCard.back} className="text-xs sm:text-sm" />
                 </div>
               )}
