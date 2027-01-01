@@ -2,8 +2,8 @@ name: CivilPass Daily Push Reminder
 
 on:
   schedule:
-    # Runs every 30 minutes from 11:00 to 23:30 Taiwan time (03:00-15:30 UTC)
-    - cron: '0,30 3-15 * * *'
+    # Runs at off-peak minutes (:07, :37) from 11:07 to 23:37 Taiwan time (03:07-15:37 UTC) to avoid GitHub :00/:30 traffic spikes
+    - cron: '7,37 3-15 * * *'
   workflow_dispatch:
 
 jobs:

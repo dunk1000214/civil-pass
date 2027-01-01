@@ -31,7 +31,7 @@ import {
   getLevelInfo
 } from '../lib/gamification';
 import { PracticeMode, StudyCard, UserSettings, WorkbenchState } from '../types';
-import { CompanionArtwork, EvolutionGalleryModal } from './CompanionArt';
+import { CompanionArtwork, CompanionZoomModal, EvolutionGalleryModal } from './CompanionArt';
 import { RichContent } from './RichContent';
 
 interface TodayViewProps {
@@ -100,6 +100,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [homeMode, setHomeMode] = useState<'base' | 'study'>('base');
   const [galleryRoute, setGalleryRoute] = useState<'wolf' | 'knight'>('wolf');
   const [showGallery, setShowGallery] = useState(false);
+  const [zoomPartnerRoute, setZoomPartnerRoute] = useState<'wolf' | 'knight' | null>(null);
   const [showHoursEditor, setShowHoursEditor] = useState(false);
   const [tapCry, setTapCry] = useState<string | null>(null);
 
@@ -442,16 +443,25 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)]">
                       {p.icon} {p.roleLabel}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGalleryRoute(p.route);
-                        setShowGallery(true);
-                      }}
-                      className="text-[11px] font-semibold text-[var(--primary)] hover:underline cursor-pointer"
-                    >
-                      圖鑑 →
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setZoomPartnerRoute(p.route)}
+                        className="text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--primary)] cursor-pointer"
+                      >
+                        🔍 放大
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGalleryRoute(p.route);
+                          setShowGallery(true);
+                        }}
+                        className="text-[11px] font-semibold text-[var(--primary)] hover:underline cursor-pointer"
+                      >
+                        圖鑑 →
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-3">
@@ -998,6 +1008,28 @@ export const TodayView: React.FC<TodayViewProps> = ({
         onChangeRoute={(nextRoute) => setGalleryRoute(nextRoute)}
         onClose={() => setShowGallery(false)}
       />
+
+      {zoomPartnerRoute && (() => {
+        const zp = dualPartners.find((p) => p.route === zoomPartnerRoute);
+        if (!zp) return null;
+        return (
+          <CompanionZoomModal
+            open
+            route={zp.route}
+            stage={zp.status.stage}
+            mood={zp.status.mood}
+            freezes={gamification.freezes}
+            xp={zp.status.xp}
+            nextRankLabel={zp.status.nextRankLabel}
+            xpToNext={zp.status.xpToNext}
+            battleCry={tapCry || undefined}
+            onInteract={() =>
+              setTapCry(getTapBattleCry(zp.route, zp.status.stage, zp.status.mood))
+            }
+            onClose={() => setZoomPartnerRoute(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

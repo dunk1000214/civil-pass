@@ -13,7 +13,7 @@ interface CompanionArtworkProps {
   stage: number; // 0..5
   mood: CompanionMood;
   freezes?: number;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   interactive?: boolean;
   lockedSilhouette?: boolean;
   onInteract?: () => void;
@@ -48,9 +48,11 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
   const dim =
     size === 'sm'
       ? 'w-16 h-16 rounded-xl'
-      : size === 'lg'
-        ? 'w-32 h-32 sm:w-36 sm:h-36 rounded-2xl'
-        : 'w-26 h-26 sm:w-28 sm:h-28 rounded-2xl';
+      : size === 'xl'
+        ? 'w-64 h-64 sm:w-80 sm:h-80 rounded-3xl'
+        : size === 'lg'
+          ? 'w-32 h-32 sm:w-36 sm:h-36 rounded-2xl'
+          : 'w-26 h-26 sm:w-28 sm:h-28 rounded-2xl';
 
   const borderGlow = lockedSilhouette
     ? 'border-slate-600/60'
@@ -203,6 +205,7 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
   onChangeRoute,
   onClose
 }) => {
+  const [zoomStage, setZoomStage] = useState<number | null>(null);
   if (!open) return null;
 
   const activeXp = route === 'knight' ? knightXp : wolfXp;
@@ -278,7 +281,11 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
             return (
               <div
                 key={st.stage}
-                className={`p-3 rounded-2xl border flex items-center gap-3 ${
+                onClick={unlocked ? () => setZoomStage(st.stage) : undefined}
+                title={unlocked ? '點擊放大欣賞角色' : undefined}
+                className={`p-3 rounded-2xl border flex items-center gap-3 transition ${
+                  unlocked ? 'cursor-pointer hover:border-[var(--primary)]' : ''
+                } ${
                   isCurrent
                     ? 'bg-[var(--primary)]/8 border-[var(--primary)] ring-1 ring-[var(--primary)]'
                     : unlocked
@@ -303,6 +310,11 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
                         目前型態
                       </span>
                     )}
+                    {unlocked && (
+                      <span className="text-[10px] text-[var(--primary)] font-semibold ml-auto">
+                        🔍 放大
+                      </span>
+                    )}
                   </div>
                   <div className="text-sm font-bold mt-1 truncate">
                     {unlocked ? title : '？？？'}
@@ -322,6 +334,112 @@ export const EvolutionGalleryModal: React.FC<EvolutionGalleryModalProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {zoomStage !== null && (
+        <CompanionZoomModal
+          open
+          route={route}
+          stage={zoomStage}
+          mood={currentStage === zoomStage ? 'thriving' : 'happy'}
+          xp={route === 'knight' ? knightXp : wolfXp}
+          onClose={() => setZoomStage(null)}
+        />
+      )}
+    </div>
+  );
+};
+
+interface CompanionZoomModalProps {
+  open: boolean;
+  route: DigimonRoute;
+  stage: number;
+  mood: CompanionMood;
+  freezes?: number;
+  xp?: number;
+  nextRankLabel?: string | null;
+  xpToNext?: number;
+  battleCry?: string;
+  onInteract?: () => void;
+  onClose: () => void;
+}
+
+export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
+  open,
+  route,
+  stage,
+  mood,
+  freezes = 0,
+  xp,
+  nextRankLabel,
+  xpToNext,
+  battleCry,
+  onInteract,
+  onClose
+}) => {
+  if (!open) return null;
+  const def = COMPANION_STAGES[Math.min(COMPANION_STAGES.length - 1, Math.max(0, stage))];
+  const name = route === 'knight' ? def.knightName : def.wolfName;
+  const tag = route === 'knight' ? def.knightTag : def.wolfTag;
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-3xl bg-[var(--card)] border border-[var(--border)] p-5 sm:p-6 flex flex-col items-center text-center gap-3.5 shadow-2xl relative"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="關閉放大視窗"
+          className="absolute top-3.5 right-3.5 p-2 rounded-xl bg-[var(--surface)] hover:bg-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
+            {def.rankLabel}
+          </span>
+          <span className="text-xs font-bold text-[var(--muted)]">
+            {route === 'knight' ? '🛡️ 皇家聖騎系' : '🐺 蒼狼戰系'}
+          </span>
+        </div>
+
+        <CompanionArtwork
+          style={route}
+          stage={stage}
+          mood={mood}
+          freezes={freezes}
+          size="xl"
+          interactive
+          onInteract={onInteract}
+        />
+
+        <div className="space-y-1">
+          <h3 className="text-xl font-black tracking-tight">{name}</h3>
+          <p className="text-xs text-[var(--muted)] leading-relaxed">{tag}</p>
+        </div>
+
+        {battleCry && (
+          <div className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)]">
+            💬 {battleCry}
+          </div>
+        )}
+
+        {typeof xp === 'number' && (
+          <div className="text-xs font-mono text-[var(--muted)]">
+            目前累積 <strong className="text-[var(--fg)]">{xp} XP</strong>
+            {nextRankLabel && typeof xpToNext === 'number'
+              ? ` · 距「${nextRankLabel}」還差 ${xpToNext} XP`
+              : ' · 🏆 最高階型態'}
+          </div>
+        )}
+
+        <p className="text-[11px] text-[var(--muted)]">點擊角色可互動觸發攻擊動畫 · 點背景關閉</p>
       </div>
     </div>
   );

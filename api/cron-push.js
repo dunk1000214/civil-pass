@@ -166,9 +166,9 @@ export default async function handler(req, res) {
       for (const t of times) {
         const targetMin = parseMinutes(t);
         if (targetMin === null) continue;
-        // Match within [-5, +24] mins of scheduled time so 30-min cron hits each slot once
+        // Match within [-3, +45] mins of scheduled time so delayed crons still deliver once per slot
         const diff = tw.totalMinutes - targetMin;
-        if (diff >= -5 && diff <= 24) {
+        if (diff >= -3 && diff <= 45) {
           matchedSlot = `${tw.todayISO}_${t}`;
           break;
         }
