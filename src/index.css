@@ -291,4 +291,36 @@ select:focus {
   );
 }
 
+@keyframes digimonHappyHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  20% { transform: translateY(-14px) scale(1.06) rotate(-4deg); }
+  40% { transform: translateY(0) scale(0.95); }
+  65% { transform: translateY(-10px) scale(1.05) rotate(4deg); }
+  85% { transform: translateY(0) scale(0.98); }
+}
+
+@keyframes digimonShieldPulse {
+  0% { opacity: 0; transform: scale(0.82); }
+  35% { opacity: 0.95; transform: scale(1.03); }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes digimonFloatBurst {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.6); }
+  20% { opacity: 1; transform: translate(-50%, -8px) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -56px) scale(0.95); }
+}
+
+.digimon-happy {
+  animation: digimonHappyHop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.digimon-shield-ring {
+  animation: digimonShieldPulse 0.72s ease-out forwards;
+}
+
+.digimon-float-burst {
+  animation: digimonFloatBurst 0.85s ease-out forwards;
+}
+
 

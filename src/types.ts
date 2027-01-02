@@ -29,6 +29,8 @@ export interface SavedAiGrade {
   feedbackMarkdown: string;
   memoSuggestion?: string;
   scoreOutOf25?: number;
+  userAnswerText?: string;
+  userAnswerImage?: string;
   providerLabel: string;
   gradedAt: string;
 }
@@ -45,7 +47,8 @@ export interface StudyCard {
   errorTags?: string[];
   imageData?: string;
   visualExplain?: string; // AI plain-language visual analogy + failure cause-effect chain
-  lastAiGrade?: SavedAiGrade; // Saved latest AI grading feedback & score estimate
+  lastAiGrade?: SavedAiGrade; // Latest AI grading feedback & score estimate
+  aiGradeHistory?: SavedAiGrade[]; // Recent AI grading history (newest first, up to 5)
   dueDate: string; // YYYY-MM-DD
   interval: number;
   ease: number;
@@ -79,7 +82,8 @@ export interface BlindExample {
   struggleCount?: number; // cumulative times struggled (hint >= 3 or failed)
   attempts?: number; // cumulative practice attempts
   personalNote?: string; // user's personal mistake memo / exam reminder
-  lastAiGrade?: SavedAiGrade; // Saved latest AI grading feedback & score estimate
+  lastAiGrade?: SavedAiGrade; // Latest AI grading feedback & score estimate
+  aiGradeHistory?: SavedAiGrade[]; // Recent AI grading history (newest first, up to 5)
   questionText?: string; // Plan A: full question stem & given parameters (no solution)
   questionImage?: string;
   updatedAt?: string;

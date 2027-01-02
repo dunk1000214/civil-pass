@@ -16,6 +16,7 @@ interface CompanionArtworkProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   interactive?: boolean;
   lockedSilhouette?: boolean;
+  externalAction?: 'idle' | 'attack' | 'happy' | 'shield';
   onInteract?: () => void;
 }
 
@@ -35,6 +36,7 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
   size = 'md',
   interactive = false,
   lockedSilhouette = false,
+  externalAction = 'idle',
   onInteract
 }) => {
   const [attacking, setAttacking] = useState(false);
@@ -72,6 +74,16 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
     window.setTimeout(() => setAttacking(false), 580);
   };
 
+  const activeAnimClass = lockedSilhouette
+    ? 'brightness-0 contrast-200 opacity-50 scale-95'
+    : externalAction === 'happy'
+      ? 'digimon-happy'
+      : externalAction === 'attack' || attacking
+        ? 'digimon-attack'
+        : isHungry
+          ? 'digimon-hungry'
+          : 'digimon-breath';
+
   return (
     <div
       onClick={triggerInteract}
@@ -97,16 +109,13 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
         src={spriteUrl}
         alt={route === 'knight' ? def.knightName : def.wolfName}
         draggable={false}
-        className={`w-full h-full object-cover pixel-crisp ${
-          lockedSilhouette
-            ? 'brightness-0 contrast-200 opacity-50 scale-95'
-            : attacking
-              ? 'digimon-attack'
-              : isHungry
-                ? 'digimon-hungry'
-                : 'digimon-breath'
-        }`}
+        className={`w-full h-full object-cover pixel-crisp ${activeAnimClass}`}
       />
+
+      {/* Glowing Shield Barrier Pulse */}
+      {externalAction === 'shield' && !lockedSilhouette && (
+        <div className="pointer-events-none absolute inset-2 rounded-2xl border-4 border-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.85)] digimon-shield-ring" />
+      )}
 
       {/* Subtle Vital-Bracelet CRT Scanlines */}
       <div className="pointer-events-none absolute inset-0 vpet-scanlines" />
@@ -377,10 +386,72 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
   onInteract,
   onClose
 }) => {
+  const [action, setAction] = useState<'idle' | 'attack' | 'happy' | 'shield'>('idle');
+  const [localBubble, setLocalBubble] = useState<string>('');
+  const [bursts, setBursts] = useState<Array<{ id: number; emoji: string; left: string }>>([]);
+  const [tapCount, setTapCount] = useState<number>(0);
+
   if (!open) return null;
   const def = COMPANION_STAGES[Math.min(COMPANION_STAGES.length - 1, Math.max(0, stage))];
   const name = route === 'knight' ? def.knightName : def.wolfName;
   const tag = route === 'knight' ? def.knightTag : def.wolfTag;
+
+  const fireAction = (kind: 'attack' | 'happy' | 'shield') => {
+    setAction('idle');
+    setTapCount((c) => c + 1);
+    onInteract?.();
+
+    const pool =
+      kind === 'happy'
+        ? [
+            `❤️ ${name} 開心原地跳了兩下：「今天刷一題我就陪你衝上榜！」`,
+            `✨ 摸頭能量 +100%！「有你在，土木技師這關一定過！」`,
+            `🍖 充飽電了！「休息 5 分鐘，待會一起秒殺下一題！」`
+          ]
+        : kind === 'shield'
+          ? [
+              `🛡️ 數碼防禦展開！「今天把公式地雷全部擋在考場外！」`,
+              `💠 專注護盾啟動！「不管工作多累，今晚守住 1 題就穩贏！」`
+            ]
+          : route === 'knight'
+            ? [
+                `⚡ 聖光檢核斬！「背科關鍵字全部烙印進大腦！」`,
+                `🔥 皇家裁決！「施工與測量今天一分都不放過！」`
+              ]
+            : [
+                `⚡ 蒼藍極限衝擊！「算式 SOP 全開，一題 5 分鐘秒殺！」`,
+                `🔥 數據狼爪！「RC、鋼構、大地全部化作進化能量！」`
+              ];
+    setLocalBubble(pool[Math.floor(Math.random() * pool.length)]);
+
+    const emojis =
+      kind === 'happy'
+        ? ['❤️', '✨', '🌟']
+        : kind === 'shield'
+          ? ['🛡️', '💠', '✨']
+          : ['⚡', '🔥', '💥'];
+    const baseId = Date.now() + Math.random();
+    const nextBursts = emojis.map((em, idx) => ({
+      id: baseId + idx,
+      emoji: em,
+      left: `${28 + idx * 22 + Math.round((Math.random() - 0.5) * 10)}%`
+    }));
+    setBursts((prev) => [...prev.slice(-6), ...nextBursts]);
+
+    window.requestAnimationFrame(() => setAction(kind));
+    window.setTimeout(() => setAction('idle'), 720);
+    window.setTimeout(() => {
+      const ids = new Set(nextBursts.map((b) => b.id));
+      setBursts((prev) => prev.filter((b) => !ids.has(b.id)));
+    }, 900);
+  };
+
+  const handleSpriteTap = () => {
+    const kinds: Array<'happy' | 'attack' | 'shield'> = ['happy', 'attack', 'shield'];
+    fireAction(kinds[tapCount % kinds.length]);
+  };
+
+  const displayBubble = localBubble || battleCry;
 
   return (
     <div
@@ -389,7 +460,7 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl bg-[var(--card)] border border-[var(--border)] p-5 sm:p-6 flex flex-col items-center text-center gap-3.5 shadow-2xl relative"
+        className="w-full max-w-sm rounded-3xl bg-[var(--card)] border border-[var(--border)] p-5 sm:p-6 flex flex-col items-center text-center gap-3 shadow-2xl relative"
       >
         <button
           type="button"
@@ -400,33 +471,75 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
           <X className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap justify-center">
           <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
             {def.rankLabel}
           </span>
           <span className="text-xs font-bold text-[var(--muted)]">
             {route === 'knight' ? '🛡️ 皇家聖騎系' : '🐺 蒼狼戰系'}
           </span>
+          {tapCount > 0 && (
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums">
+              ❤️ 互動 ×{tapCount}
+            </span>
+          )}
         </div>
 
-        <CompanionArtwork
-          style={route}
-          stage={stage}
-          mood={mood}
-          freezes={freezes}
-          size="xl"
-          interactive
-          onInteract={onInteract}
-        />
+        <div className="relative flex items-center justify-center">
+          <CompanionArtwork
+            style={route}
+            stage={stage}
+            mood={mood}
+            freezes={freezes}
+            size="xl"
+            interactive
+            externalAction={action}
+            onInteract={handleSpriteTap}
+          />
+          {bursts.map((b) => (
+            <span
+              key={b.id}
+              style={{ left: b.left, top: '42%' }}
+              className="pointer-events-none absolute text-2xl digimon-float-burst z-20"
+            >
+              {b.emoji}
+            </span>
+          ))}
+        </div>
 
-        <div className="space-y-1">
+        <div className="space-y-0.5">
           <h3 className="text-xl font-black tracking-tight">{name}</h3>
           <p className="text-xs text-[var(--muted)] leading-relaxed">{tag}</p>
         </div>
 
-        {battleCry && (
-          <div className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)]">
-            💬 {battleCry}
+        {/* Interactive Action Buttons */}
+        <div className="w-full grid grid-cols-3 gap-1.5 pt-0.5">
+          <button
+            type="button"
+            onClick={() => fireAction('happy')}
+            className="tap-scale py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-xs font-bold text-rose-700 dark:text-rose-300 cursor-pointer"
+          >
+            🍖 摸頭打氣
+          </button>
+          <button
+            type="button"
+            onClick={() => fireAction('attack')}
+            className="tap-scale py-2 px-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-xs font-bold text-amber-700 dark:text-amber-300 cursor-pointer"
+          >
+            ⚡ 必殺演練
+          </button>
+          <button
+            type="button"
+            onClick={() => fireAction('shield')}
+            className="tap-scale py-2 px-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/35 text-xs font-bold text-cyan-700 dark:text-cyan-300 cursor-pointer"
+          >
+            🛡️ 護盾充能
+          </button>
+        </div>
+
+        {displayBubble && (
+          <div className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--fg)] leading-relaxed">
+            {displayBubble}
           </div>
         )}
 
@@ -439,7 +552,7 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
           </div>
         )}
 
-        <p className="text-[11px] text-[var(--muted)]">點擊角色可互動觸發攻擊動畫 · 點背景關閉</p>
+        <p className="text-[11px] text-[var(--muted)]">直接點角色或按上方按鈕互動 · 點背景關閉</p>
       </div>
     </div>
   );

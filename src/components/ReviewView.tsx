@@ -22,15 +22,12 @@ import {
 } from 'lucide-react';
 import { CARD_TYPE_META, ERROR_TAGS, getSubjectById, SUBJECTS } from '../data/subjects';
 import { buildVisualSearchUrls } from '../lib/aiExplain';
-import {
-  extractScoreOutOf25,
-  getMasteryAssessment
-} from '../lib/aiGradeHandwriting';
 import { todayISO } from '../lib/date';
 import { compressImageFile } from '../lib/imageStitch';
 import { downloadMarkdownFile, exportCardsToObsidianMd } from '../lib/obsidian';
 import { previewNextInterval } from '../lib/srs';
 import { CardType, SavedAiGrade, StudyCard, SubjectId, WorkbenchState } from '../types';
+import { AiGradeHistoryCard } from './AiGradeHistoryCard';
 import { RichContent } from './RichContent';
 import { ScratchpadCanvas } from './ScratchpadCanvas';
 
@@ -151,11 +148,6 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
   const aiError = currentCard ? aiExplainErrors[currentCard.id] || '' : '';
   const cardAiGrading = currentCard ? Boolean(aiGradePending[currentCard.id]) : false;
   const cardAiGradeError = currentCard ? aiGradeErrors[currentCard.id] || null : null;
-  const displayedCardGrade = currentCard?.lastAiGrade || null;
-  const cardGradeScore =
-    displayedCardGrade?.scoreOutOf25 ??
-    (displayedCardGrade ? extractScoreOutOf25(displayedCardGrade.feedbackMarkdown) : undefined);
-  const cardMasteryAssess = getMasteryAssessment(cardGradeScore);
 
   const [peekImage, setPeekImage] = useState<boolean>(false);
 
@@ -720,63 +712,23 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                   </div>
                 )}
 
-                {(displayedCardGrade || cardAiGradeError) && (
-                  <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300 flex-wrap">
-                        <Sparkles className="w-4 h-4" />
-                        AI 默寫批改
-                        {displayedCardGrade ? `（${displayedCardGrade.providerLabel}）` : ''}
-                        {displayedCardGrade?.gradedAt && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                            已存卡 {displayedCardGrade.gradedAt.slice(5, 10)}
-                          </span>
-                        )}
-                        {cardMasteryAssess && typeof cardGradeScore === 'number' && (
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${cardMasteryAssess.badgeCls}`}>
-                            {cardGradeScore}/25 分 · {cardMasteryAssess.label}
-                          </span>
-                        )}
-                      </span>
-                      {currentCard?.lastAiGrade && (
-                        <button
-                          type="button"
-                          onClick={() => onUpdateCardVisual(currentCard.id, { lastAiGrade: null })}
-                          className="text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                        >
-                          清除紀錄
-                        </button>
-                      )}
-                    </div>
-                    {cardAiGradeError ? (
-                      <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
-                    ) : (
-                      displayedCardGrade && (
-                        <>
-                          <RichContent
-                            content={displayedCardGrade.feedbackMarkdown}
-                            className="text-sm leading-relaxed"
-                          />
-                          {cardMasteryAssess && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onRateCard(currentCard.id, cardMasteryAssess.cardQuality);
-                                setFlipped(false);
-                                setCurrentCardId(null);
-                              }}
-                              className="tap-scale w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
-                            >
-                              ✨ 套用 AI 判定「{cardMasteryAssess.cardQualityLabel}」（
-                              {previewNextInterval(currentCard, cardMasteryAssess.cardQuality).label}
-                              ）→ 下一張
-                            </button>
-                          )}
-                        </>
-                      )
-                    )}
-                  </div>
-                )}
+                <AiGradeHistoryCard
+                  itemKey={currentCard.id}
+                  title="AI 默寫批改"
+                  history={currentCard.aiGradeHistory}
+                  lastGrade={currentCard.lastAiGrade}
+                  error={cardAiGradeError}
+                  getApplyButtonLabel={(assess) =>
+                    `套用 AI 判定「${assess.cardQualityLabel}」（${previewNextInterval(currentCard, assess.cardQuality).label}）→ 下一張`
+                  }
+                  onApplyMastery={(assess) => {
+                    onRateCard(currentCard.id, assess.cardQuality);
+                    setFlipped(false);
+                    setCurrentCardId(null);
+                  }}
+                  onClearHistory={() => onUpdateCardVisual(currentCard.id, { lastAiGrade: null })}
+                  onZoomImage={(src) => setZoomImg(src)}
+                />
               </div>
             </div>
 
@@ -1347,64 +1299,25 @@ export const ReviewView: React.FC<ReviewViewProps> = ({
                 )}
               </div>
 
-              {(displayedCardGrade || cardAiGradeError) && (
-                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 flex-wrap">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      AI 默寫批改
-                      {displayedCardGrade ? `（${displayedCardGrade.providerLabel}）` : ''}
-                      {displayedCardGrade?.gradedAt && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15">
-                          已存卡
-                        </span>
-                      )}
-                      {cardMasteryAssess && typeof cardGradeScore === 'number' && (
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${cardMasteryAssess.badgeCls}`}>
-                          {cardGradeScore}/25 · {cardMasteryAssess.label}
-                        </span>
-                      )}
-                    </span>
-                    {currentCard?.lastAiGrade && (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateCardVisual(currentCard.id, { lastAiGrade: null })}
-                        className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                      >
-                        清除紀錄
-                      </button>
-                    )}
-                  </div>
-                  {cardAiGradeError ? (
-                    <div className="text-xs text-[var(--error)]">{cardAiGradeError}</div>
-                  ) : (
-                    displayedCardGrade && (
-                      <>
-                        <RichContent
-                          content={displayedCardGrade.feedbackMarkdown}
-                          className="text-xs sm:text-sm leading-relaxed"
-                        />
-                        {cardMasteryAssess && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onRateCard(currentCard.id, cardMasteryAssess.cardQuality);
-                              setFlipped(false);
-                              setCurrentCardId(null);
-                              setScratchpadFullscreen(false);
-                            }}
-                            className="tap-scale w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
-                          >
-                            ✨ 套用判定「{cardMasteryAssess.cardQualityLabel}」（
-                            {previewNextInterval(currentCard, cardMasteryAssess.cardQuality).label}
-                            ）→ 下一張
-                          </button>
-                        )}
-                      </>
-                    )
-                  )}
-                </div>
-              )}
+              <AiGradeHistoryCard
+                itemKey={currentCard.id}
+                title="AI 默寫批改"
+                history={currentCard.aiGradeHistory}
+                lastGrade={currentCard.lastAiGrade}
+                error={cardAiGradeError}
+                compact
+                getApplyButtonLabel={(assess) =>
+                  `套用判定「${assess.cardQualityLabel}」（${previewNextInterval(currentCard, assess.cardQuality).label}）→ 下一張`
+                }
+                onApplyMastery={(assess) => {
+                  onRateCard(currentCard.id, assess.cardQuality);
+                  setFlipped(false);
+                  setCurrentCardId(null);
+                  setScratchpadFullscreen(false);
+                }}
+                onClearHistory={() => onUpdateCardVisual(currentCard.id, { lastAiGrade: null })}
+                onZoomImage={(src) => setZoomImg(src)}
+              />
 
               {flipped && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-2">

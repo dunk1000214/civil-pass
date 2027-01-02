@@ -33,12 +33,7 @@ import {
   SUB_SUBJECT_OPTIONS,
   SUBJECTS
 } from '../data/subjects';
-import {
-  COMMON_ERROR_TAGS,
-  extractScoreOutOf25,
-  getMasteryAssessment,
-  parseSopSteps
-} from '../lib/aiGradeHandwriting';
+import { COMMON_ERROR_TAGS, parseSopSteps } from '../lib/aiGradeHandwriting';
 import { daysUntil, todayISO } from '../lib/date';
 import { compressImageFile, encodeCanvasCompact, stitchImagesVertically } from '../lib/imageStitch';
 import {
@@ -48,6 +43,7 @@ import {
   previewExampleSchedule
 } from '../lib/srs';
 import { BlindExample, PracticeMode, SavedAiGrade, SubjectId, WorkbenchState } from '../types';
+import { AiGradeHistoryCard } from './AiGradeHistoryCard';
 import { InlineRichContent, RichContent } from './RichContent';
 import { ScratchpadCanvas } from './ScratchpadCanvas';
 
@@ -284,11 +280,6 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
   const aiGrading = activeEx ? Boolean(aiGradePending[activeEx.id]) : false;
   const aiGradeError = activeEx ? aiGradeErrors[activeEx.id] || null : null;
-  const displayedExGrade = activeEx?.lastAiGrade || null;
-  const exGradeScore =
-    displayedExGrade?.scoreOutOf25 ??
-    (displayedExGrade ? extractScoreOutOf25(displayedExGrade.feedbackMarkdown) : undefined);
-  const exMasteryAssess = getMasteryAssessment(exGradeScore);
 
   const handleAiGradeScratchpad = (canvasDataUrl: string) => {
     if (!activeEx || aiGrading) return;
@@ -872,83 +863,29 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 </div>
               )}
 
-              {/* AI Handwriting Grade Feedback (when triggered from inline scratchpad or saved) */}
-              {(displayedExGrade || aiGradeError) && (
-                <div className="p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300 flex-wrap">
-                      <Sparkles className="w-4 h-4" />
-                      AI 手寫草稿批改{displayedExGrade ? `（${displayedExGrade.providerLabel}）` : ''}
-                      {displayedExGrade?.gradedAt && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15">
-                          已存題 {displayedExGrade.gradedAt.slice(5, 10)}
-                        </span>
-                      )}
-                      {exMasteryAssess && typeof exGradeScore === 'number' && (
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${exMasteryAssess.badgeCls}`}>
-                          {exGradeScore}/25 分 · {exMasteryAssess.label}
-                        </span>
-                      )}
-                    </span>
-                    {activeEx?.lastAiGrade && (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateExampleAiGrade(activeEx.id, null)}
-                        className="text-xs text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                      >
-                        清除紀錄
-                      </button>
-                    )}
-                  </div>
-                  {aiGradeError ? (
-                    <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
-                  ) : (
-                    displayedExGrade && (
-                      <>
-                        <RichContent
-                          content={displayedExGrade.feedbackMarkdown}
-                          className="text-sm leading-relaxed"
-                        />
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {exMasteryAssess && activeEx && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleRateAndNext(
-                                  exMasteryAssess.exampleHintLevel,
-                                  exMasteryAssess.exampleFailed
-                                )
-                              }
-                              className="tap-scale inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-bold cursor-pointer"
-                            >
-                              ✨ {exMasteryAssess.shortAction}（
-                              {
-                                previewExampleSchedule(
-                                  activeEx,
-                                  exMasteryAssess.exampleHintLevel,
-                                  exMasteryAssess.exampleFailed
-                                ).label
-                              }
-                              ）
-                            </button>
-                          )}
-                          {displayedExGrade.memoSuggestion && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                appendMemoLine([`• 【AI訂正】${displayedExGrade.memoSuggestion}`])
-                              }
-                              className="tap-scale inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer"
-                            >
-                              📌 一鍵存進防呆備忘
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )
-                  )}
-                </div>
-              )}
+              {/* AI Handwriting Grade Feedback & Multi-Attempt History */}
+              <AiGradeHistoryCard
+                itemKey={activeEx.id}
+                title="AI 手寫草稿批改"
+                history={activeEx.aiGradeHistory}
+                lastGrade={activeEx.lastAiGrade}
+                error={aiGradeError}
+                getApplyButtonLabel={(assess) =>
+                  `${assess.shortAction}（${
+                    previewExampleSchedule(activeEx, assess.exampleHintLevel, assess.exampleFailed)
+                      .label
+                  }）`
+                }
+                onApplyMastery={(assess) =>
+                  handleRateAndNext(assess.exampleHintLevel, assess.exampleFailed)
+                }
+                onSaveMemo={(memo) => appendMemoLine([`• 【AI訂正】${memo}`])}
+                onClearHistory={() => onUpdateExampleAiGrade(activeEx.id, null)}
+                onZoomImage={(src) => {
+                  setZoomScale(1.5);
+                  setZoomImage({ src, title: `${activeEx.exampleLabel}・當時手寫作答` });
+                }}
+              />
 
               {/* 4-Layer Progressive Hints */}
               <div className="space-y-2.5">
@@ -1729,76 +1666,25 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 </div>
               )}
 
-              {/* AI Handwriting Grade Feedback right inside Split Mode */}
-              {(displayedExGrade || aiGradeError) && (
-                <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/35 space-y-2">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 flex-wrap">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      AI 手寫批改{displayedExGrade ? `（${displayedExGrade.providerLabel}）` : ''}
-                      {displayedExGrade?.gradedAt && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/15">
-                          已存題
-                        </span>
-                      )}
-                      {exMasteryAssess && typeof exGradeScore === 'number' && (
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${exMasteryAssess.badgeCls}`}>
-                          {exGradeScore}/25 · {exMasteryAssess.label}
-                        </span>
-                      )}
-                    </span>
-                    {activeEx?.lastAiGrade && (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateExampleAiGrade(activeEx.id, null)}
-                        className="text-[11px] text-[var(--muted)] hover:text-[var(--error)] cursor-pointer"
-                      >
-                        清除紀錄
-                      </button>
-                    )}
-                  </div>
-                  {aiGradeError ? (
-                    <div className="text-xs text-[var(--error)]">{aiGradeError}</div>
-                  ) : (
-                    displayedExGrade && (
-                      <>
-                        <RichContent
-                          content={displayedExGrade.feedbackMarkdown}
-                          className="text-xs sm:text-sm leading-relaxed"
-                        />
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {exMasteryAssess && activeEx && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setScratchpadFullscreen(false);
-                                handleRateAndNext(
-                                  exMasteryAssess.exampleHintLevel,
-                                  exMasteryAssess.exampleFailed
-                                );
-                              }}
-                              className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-[11px] font-bold cursor-pointer"
-                            >
-                              ✨ {exMasteryAssess.shortAction}
-                            </button>
-                          )}
-                          {displayedExGrade.memoSuggestion && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                appendMemoLine([`• 【AI訂正】${displayedExGrade.memoSuggestion}`])
-                              }
-                              className="tap-scale inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
-                            >
-                              📌 存成防呆備忘
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )
-                  )}
-                </div>
-              )}
+              {/* AI Handwriting Grade Feedback & History right inside Split Mode */}
+              <AiGradeHistoryCard
+                itemKey={activeEx.id}
+                title="AI 手寫批改"
+                history={activeEx.aiGradeHistory}
+                lastGrade={activeEx.lastAiGrade}
+                error={aiGradeError}
+                compact
+                onApplyMastery={(assess) => {
+                  setScratchpadFullscreen(false);
+                  handleRateAndNext(assess.exampleHintLevel, assess.exampleFailed);
+                }}
+                onSaveMemo={(memo) => appendMemoLine([`• 【AI訂正】${memo}`])}
+                onClearHistory={() => onUpdateExampleAiGrade(activeEx.id, null)}
+                onZoomImage={(src) => {
+                  setZoomScale(1.5);
+                  setZoomImage({ src, title: `${activeEx.exampleLabel}・當時手寫作答` });
+                }}
+              />
 
               {answerRevealed && (
                 <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/35 space-y-2">

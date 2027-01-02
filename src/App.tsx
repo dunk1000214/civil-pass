@@ -782,11 +782,16 @@ export default function App() {
       ...prev,
       examples: prev.examples.map((ex) =>
         ex.id === exampleId
-          ? { ...ex, lastAiGrade: grade || undefined, updatedAt: now }
+          ? {
+              ...ex,
+              lastAiGrade: grade || undefined,
+              aiGradeHistory: grade ? [grade, ...(ex.aiGradeHistory || [])].slice(0, 5) : undefined,
+              updatedAt: now
+            }
           : ex
       )
     }));
-    showNotice(grade ? '✨ AI 批改紀錄已自動存進這題並同步！' : '已清除此題 AI 批改紀錄');
+    showNotice(grade ? '✨ AI 批改紀錄已自動存進這題並同步！' : '已清除此題全部 AI 批改紀錄');
   };
 
   const handleUpdateCardVisual = (
@@ -814,6 +819,12 @@ export default function App() {
             patch.lastAiGrade === undefined
               ? c.lastAiGrade
               : patch.lastAiGrade || undefined,
+          aiGradeHistory:
+            patch.lastAiGrade === undefined
+              ? c.aiGradeHistory
+              : patch.lastAiGrade
+                ? [patch.lastAiGrade, ...(c.aiGradeHistory || [])].slice(0, 5)
+                : undefined,
           updatedAt: now
         };
       })
@@ -877,6 +888,42 @@ export default function App() {
     [state.settings, updateState, showNotice]
   );
 
+  const makeCompactDraftThumb = (dataUrl: string): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+        resolve(undefined);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxW = 480;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          if (!ctx) {
+            resolve(undefined);
+            return;
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const out = c.toDataURL('image/jpeg', 0.52);
+          c.width = 0;
+          c.height = 0;
+          resolve(out);
+        } catch {
+          resolve(undefined);
+        }
+      };
+      img.onerror = () => resolve(undefined);
+      img.src = dataUrl;
+    });
+
   const handleRequestExampleAiGrade = useCallback(
     async (ex: BlindExample, canvasDataUrl: string) => {
       if (pendingGradeRef.current.has(ex.id)) return;
@@ -891,27 +938,43 @@ export default function App() {
       });
       showNotice(`⏳ 背景批改「${label}」中…可先縮小、看別題或切分頁，完成會自動存題！`);
       try {
-        const result = await gradeHandwritingWithAI(ex, canvasDataUrl, stateRef.current.settings);
+        const [result, thumb] = await Promise.all([
+          gradeHandwritingWithAI(ex, canvasDataUrl, stateRef.current.settings),
+          makeCompactDraftThumb(canvasDataUrl)
+        ]);
         const now = new Date().toISOString();
         const saved: SavedAiGrade = {
           feedbackMarkdown: result.feedbackMarkdown,
           memoSuggestion: result.memoSuggestion,
           scoreOutOf25: result.scoreOutOf25,
+          userAnswerImage: thumb,
           providerLabel: result.providerLabel,
           gradedAt: now
         };
         updateState((prev) => ({
           ...prev,
-          examples: prev.examples.map((item) =>
-            item.id === ex.id ? { ...item, lastAiGrade: saved, updatedAt: now } : item
-          )
+          examples: prev.examples.map((item) => {
+            if (item.id !== ex.id) return item;
+            const existingHist =
+              item.aiGradeHistory && item.aiGradeHistory.length > 0
+                ? item.aiGradeHistory
+                : item.lastAiGrade
+                  ? [item.lastAiGrade]
+                  : [];
+            return {
+              ...item,
+              lastAiGrade: saved,
+              aiGradeHistory: [saved, ...existingHist].slice(0, 5),
+              updatedAt: now
+            };
+          })
         }));
         const assess = getMasteryAssessment(result.scoreOutOf25);
         const scoreTag =
           typeof result.scoreOutOf25 === 'number'
             ? `（預估 ${result.scoreOutOf25}/25 分${assess ? ` · ${assess.label}` : ''}）`
             : '';
-        showNotice(`✨ 「${label}」AI 批改完成${scoreTag}，已自動存題！`);
+        showNotice(`✨ 「${label}」AI 批改完成${scoreTag}，已保留歷次紀錄！`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'AI 批改發生未知錯誤';
         setAiGradeErrors((prev) => ({ ...prev, [ex.id]: msg }));
@@ -942,30 +1005,46 @@ export default function App() {
       });
       showNotice(`⏳ 背景批改「${label}」中…可先看別張卡或切分頁，完成會自動存卡！`);
       try {
-        const result =
+        const [result, thumb] = await Promise.all([
           payload.mode === 'type'
-            ? await gradeCardTextWithAI(card, payload.data, stateRef.current.settings)
-            : await gradeCardHandwritingWithAI(card, payload.data, stateRef.current.settings);
+            ? gradeCardTextWithAI(card, payload.data, stateRef.current.settings)
+            : gradeCardHandwritingWithAI(card, payload.data, stateRef.current.settings),
+          payload.mode === 'draw' ? makeCompactDraftThumb(payload.data) : Promise.resolve(undefined)
+        ]);
         const now = new Date().toISOString();
         const saved: SavedAiGrade = {
           feedbackMarkdown: result.feedbackMarkdown,
           memoSuggestion: result.memoSuggestion,
           scoreOutOf25: result.scoreOutOf25,
+          userAnswerText: payload.mode === 'type' ? payload.data.trim().slice(0, 2000) : undefined,
+          userAnswerImage: thumb,
           providerLabel: result.providerLabel,
           gradedAt: now
         };
         updateState((prev) => ({
           ...prev,
-          cards: prev.cards.map((item) =>
-            item.id === card.id ? { ...item, lastAiGrade: saved, updatedAt: now } : item
-          )
+          cards: prev.cards.map((item) => {
+            if (item.id !== card.id) return item;
+            const existingHist =
+              item.aiGradeHistory && item.aiGradeHistory.length > 0
+                ? item.aiGradeHistory
+                : item.lastAiGrade
+                  ? [item.lastAiGrade]
+                  : [];
+            return {
+              ...item,
+              lastAiGrade: saved,
+              aiGradeHistory: [saved, ...existingHist].slice(0, 5),
+              updatedAt: now
+            };
+          })
         }));
         const assess = getMasteryAssessment(result.scoreOutOf25);
         const scoreTag =
           typeof result.scoreOutOf25 === 'number'
             ? `（預估 ${result.scoreOutOf25}/25 分${assess ? ` · ${assess.label}` : ''}）`
             : '';
-        showNotice(`✨ 「${label}」AI 批改完成${scoreTag}，已自動存卡！`);
+        showNotice(`✨ 「${label}」AI 批改完成${scoreTag}，已保留歷次紀錄！`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'AI 批改發生未知錯誤';
         setAiGradeErrors((prev) => ({ ...prev, [card.id]: msg }));
