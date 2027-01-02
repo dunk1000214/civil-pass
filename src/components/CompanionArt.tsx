@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Sparkles, X, Zap } from 'lucide-react';
 import {
   COMPANION_STAGES,
@@ -8,6 +8,8 @@ import {
 } from '../lib/companion';
 import { CompanionStyle } from '../types';
 
+export type CompanionActionKind = 'idle' | 'attack' | 'happy' | 'shield' | 'walk' | 'hop' | 'look';
+
 interface CompanionArtworkProps {
   style?: CompanionStyle;
   stage: number; // 0..5
@@ -16,7 +18,9 @@ interface CompanionArtworkProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
   interactive?: boolean;
   lockedSilhouette?: boolean;
-  externalAction?: 'idle' | 'attack' | 'happy' | 'shield';
+  /** Enables autonomous V-Pet idle behaviors (walking around, hopping, looking around) */
+  ambientLife?: boolean;
+  externalAction?: CompanionActionKind;
   onInteract?: () => void;
 }
 
@@ -36,16 +40,51 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
   size = 'md',
   interactive = false,
   lockedSilhouette = false,
+  ambientLife = false,
   externalAction = 'idle',
   onInteract
 }) => {
   const [attacking, setAttacking] = useState(false);
+  const [idleAction, setIdleAction] = useState<'idle' | 'walk' | 'hop' | 'look'>('idle');
   const route = normalizeCompanionRoute(style);
   const def = COMPANION_STAGES[Math.min(COMPANION_STAGES.length - 1, Math.max(0, stage))];
   const spriteUrl = route === 'knight' ? def.knightSprite : def.wolfSprite;
 
   const isHungry = mood === 'starving' || mood === 'hungry';
   const isThriving = mood === 'thriving';
+
+  // Autonomous V-Pet preset motion loop: periodically walk around, hop, or look around!
+  useEffect(() => {
+    if (!ambientLife || lockedSilhouette) return;
+    let alive = true;
+    let nextTimer: number | null = null;
+    let resetTimer: number | null = null;
+
+    const scheduleNext = (delayMs: number) => {
+      nextTimer = window.setTimeout(() => {
+        if (!alive) return;
+        const moves: Array<{ kind: 'walk' | 'hop' | 'look'; dur: number }> = [
+          { kind: 'walk', dur: 2850 },
+          { kind: 'hop', dur: 760 },
+          { kind: 'look', dur: 1550 }
+        ];
+        const pick = moves[Math.floor(Math.random() * moves.length)];
+        setIdleAction(pick.kind);
+        resetTimer = window.setTimeout(() => {
+          if (!alive) return;
+          setIdleAction('idle');
+          scheduleNext(2200 + Math.floor(Math.random() * 2000));
+        }, pick.dur);
+      }, delayMs);
+    };
+
+    scheduleNext(1400);
+    return () => {
+      alive = false;
+      if (nextTimer !== null) window.clearTimeout(nextTimer);
+      if (resetTimer !== null) window.clearTimeout(resetTimer);
+    };
+  }, [ambientLife, lockedSilhouette, stage, route]);
 
   const dim =
     size === 'sm'
@@ -74,15 +113,24 @@ export const CompanionArtwork: React.FC<CompanionArtworkProps> = ({
     window.setTimeout(() => setAttacking(false), 580);
   };
 
+  const effectiveAction: CompanionActionKind =
+    externalAction !== 'idle' ? externalAction : attacking ? 'attack' : idleAction;
+
   const activeAnimClass = lockedSilhouette
     ? 'brightness-0 contrast-200 opacity-50 scale-95'
-    : externalAction === 'happy'
+    : effectiveAction === 'happy'
       ? 'digimon-happy'
-      : externalAction === 'attack' || attacking
+      : effectiveAction === 'attack'
         ? 'digimon-attack'
-        : isHungry
-          ? 'digimon-hungry'
-          : 'digimon-breath';
+        : effectiveAction === 'walk'
+          ? 'digimon-walk'
+          : effectiveAction === 'hop'
+            ? 'digimon-hop'
+            : effectiveAction === 'look'
+              ? 'digimon-look'
+              : isHungry
+                ? 'digimon-hungry'
+                : 'digimon-breath';
 
   return (
     <div
@@ -386,50 +434,55 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
   onInteract,
   onClose
 }) => {
-  const [action, setAction] = useState<'idle' | 'attack' | 'happy' | 'shield'>('idle');
+  const [action, setAction] = useState<CompanionActionKind>('idle');
   const [localBubble, setLocalBubble] = useState<string>('');
   const [bursts, setBursts] = useState<Array<{ id: number; emoji: string; left: string }>>([]);
-  const [tapCount, setTapCount] = useState<number>(0);
 
   if (!open) return null;
   const def = COMPANION_STAGES[Math.min(COMPANION_STAGES.length - 1, Math.max(0, stage))];
   const name = route === 'knight' ? def.knightName : def.wolfName;
   const tag = route === 'knight' ? def.knightTag : def.wolfTag;
 
-  const fireAction = (kind: 'attack' | 'happy' | 'shield') => {
+  const fireAction = (kind: 'attack' | 'happy' | 'shield' | 'walk' | 'hop') => {
     setAction('idle');
-    setTapCount((c) => c + 1);
     onInteract?.();
 
     const pool =
-      kind === 'happy'
+      kind === 'happy' || kind === 'hop'
         ? [
             `❤️ ${name} 開心原地跳了兩下：「今天刷一題我就陪你衝上榜！」`,
             `✨ 摸頭能量 +100%！「有你在，土木技師這關一定過！」`,
             `🍖 充飽電了！「休息 5 分鐘，待會一起秒殺下一題！」`
           ]
-        : kind === 'shield'
+        : kind === 'walk'
           ? [
-              `🛡️ 數碼防禦展開！「今天把公式地雷全部擋在考場外！」`,
-              `💠 專注護盾啟動！「不管工作多累，今晚守住 1 題就穩贏！」`
+              `🐾 ${name} 在基地巡邏中：「公式都準備好了嗎？我隨時可以出戰！」`,
+              `👀 四處張望巡視領地中…「今天也要守住連續天數！」`
             ]
-          : route === 'knight'
+          : kind === 'shield'
             ? [
-                `⚡ 聖光檢核斬！「背科關鍵字全部烙印進大腦！」`,
-                `🔥 皇家裁決！「施工與測量今天一分都不放過！」`
+                `🛡️ 數碼防禦展開！「今天把公式地雷全部擋在考場外！」`,
+                `💠 專注護盾啟動！「不管工作多累，今晚守住 1 題就穩贏！」`
               ]
-            : [
-                `⚡ 蒼藍極限衝擊！「算式 SOP 全開，一題 5 分鐘秒殺！」`,
-                `🔥 數據狼爪！「RC、鋼構、大地全部化作進化能量！」`
-              ];
+            : route === 'knight'
+              ? [
+                  `⚡ 聖光檢核斬！「背科關鍵字全部烙印進大腦！」`,
+                  `🔥 皇家裁決！「施工與測量今天一分都不放過！」`
+                ]
+              : [
+                  `⚡ 蒼藍極限衝擊！「算式 SOP 全開，一題 5 分鐘秒殺！」`,
+                  `🔥 數據狼爪！「RC、鋼構、大地全部化作進化能量！」`
+                ];
     setLocalBubble(pool[Math.floor(Math.random() * pool.length)]);
 
     const emojis =
-      kind === 'happy'
+      kind === 'happy' || kind === 'hop'
         ? ['❤️', '✨', '🌟']
-        : kind === 'shield'
-          ? ['🛡️', '💠', '✨']
-          : ['⚡', '🔥', '💥'];
+        : kind === 'walk'
+          ? ['🐾', '✨']
+          : kind === 'shield'
+            ? ['🛡️', '💠', '✨']
+            : ['⚡', '🔥', '💥'];
     const baseId = Date.now() + Math.random();
     const nextBursts = emojis.map((em, idx) => ({
       id: baseId + idx,
@@ -438,8 +491,9 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
     }));
     setBursts((prev) => [...prev.slice(-6), ...nextBursts]);
 
+    const dur = kind === 'walk' ? 2850 : 750;
     window.requestAnimationFrame(() => setAction(kind));
-    window.setTimeout(() => setAction('idle'), 720);
+    window.setTimeout(() => setAction('idle'), dur);
     window.setTimeout(() => {
       const ids = new Set(nextBursts.map((b) => b.id));
       setBursts((prev) => prev.filter((b) => !ids.has(b.id)));
@@ -447,8 +501,13 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
   };
 
   const handleSpriteTap = () => {
-    const kinds: Array<'happy' | 'attack' | 'shield'> = ['happy', 'attack', 'shield'];
-    fireAction(kinds[tapCount % kinds.length]);
+    const kinds: Array<'happy' | 'attack' | 'shield' | 'walk'> = [
+      'happy',
+      'attack',
+      'shield',
+      'walk'
+    ];
+    fireAction(kinds[Math.floor(Math.random() * kinds.length)]);
   };
 
   const displayBubble = localBubble || battleCry;
@@ -478,11 +537,6 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
           <span className="text-xs font-bold text-[var(--muted)]">
             {route === 'knight' ? '🛡️ 皇家聖騎系' : '🐺 蒼狼戰系'}
           </span>
-          {tapCount > 0 && (
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums">
-              ❤️ 互動 ×{tapCount}
-            </span>
-          )}
         </div>
 
         <div className="relative flex items-center justify-center">
@@ -493,6 +547,7 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
             freezes={freezes}
             size="xl"
             interactive
+            ambientLife
             externalAction={action}
             onInteract={handleSpriteTap}
           />
@@ -552,7 +607,7 @@ export const CompanionZoomModal: React.FC<CompanionZoomModalProps> = ({
           </div>
         )}
 
-        <p className="text-[11px] text-[var(--muted)]">直接點角色或按上方按鈕互動 · 點背景關閉</p>
+        <p className="text-[11px] text-[var(--muted)]">角色會自主散步／跳躍，點擊也可互動 · 點背景關閉</p>
       </div>
     </div>
   );

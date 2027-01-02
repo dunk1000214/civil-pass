@@ -323,4 +323,42 @@ select:focus {
   animation: digimonFloatBurst 0.85s ease-out forwards;
 }
 
+@keyframes digimonWalkPatrol {
+  0% { transform: translateX(0) translateY(0) scaleX(1); }
+  12% { transform: translateX(-12px) translateY(-3px) scaleX(1); }
+  25% { transform: translateX(-22px) translateY(0) scaleX(1); }
+  37% { transform: translateX(-26px) translateY(-3px) scaleX(1); }
+  48% { transform: translateX(-24px) translateY(0) scaleX(-1); }
+  62% { transform: translateX(0) translateY(-3px) scaleX(-1); }
+  75% { transform: translateX(18px) translateY(0) scaleX(-1); }
+  88% { transform: translateX(22px) translateY(-3px) scaleX(-1); }
+  100% { transform: translateX(0) translateY(0) scaleX(1); }
+}
+
+@keyframes digimonIdleHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-16px) scale(1.05, 0.96); }
+  55% { transform: translateY(0) scale(0.96, 1.04); }
+  75% { transform: translateY(-7px) scale(1.02); }
+}
+
+@keyframes digimonLookAround {
+  0%, 100% { transform: scaleX(1) translateY(0); }
+  25% { transform: scaleX(-1) translateY(-2px); }
+  55% { transform: scaleX(-1) translateY(0); }
+  75% { transform: scaleX(1) translateY(-2px); }
+}
+
+.digimon-walk {
+  animation: digimonWalkPatrol 2.8s ease-in-out forwards;
+}
+
+.digimon-hop {
+  animation: digimonIdleHop 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.digimon-look {
+  animation: digimonLookAround 1.5s ease-in-out forwards;
+}
+
 

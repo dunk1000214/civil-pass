@@ -472,6 +472,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       freezes={gamification.freezes}
                       size="md"
                       interactive
+                      ambientLife
                       onInteract={() =>
                         setTapCry(getTapBattleCry(p.route, p.status.stage, p.status.mood))
                       }
